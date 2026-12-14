@@ -1,0 +1,18 @@
+# Environment & Secrets (NEVER commit real credentials)
+.env
+backend/.env
+frontend/.env
+*.env.local
+
+# Dependencies & Build Artifacts
+node_modules/
+frontend/node_modules/
+frontend/dist/
+backend/vendor/
+
+# Logs & OS Files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

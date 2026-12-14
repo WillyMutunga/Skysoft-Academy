@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #F8FAFC;
+    color: #0B1F51;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  }
+}
+
+@layer components {
+  .btn-crimson {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-[#D32F2F] px-5 py-3 font-semibold text-white shadow-sm transition-all duration-150 hover:bg-[#C62828] focus:outline-none focus:ring-2 focus:ring-[#D32F2F] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-royal {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-[#0033CC] px-5 py-3 font-semibold text-white shadow-sm transition-all duration-150 hover:bg-[#0A369D] focus:outline-none focus:ring-2 focus:ring-[#0033CC] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-outline-royal {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border-2 border-[#0033CC] bg-white px-5 py-2.5 font-semibold text-[#0033CC] transition-all duration-150 hover:bg-[#0033CC] hover:text-white focus:outline-none focus:ring-2 focus:ring-[#0033CC] focus:ring-offset-2;
+  }
+
+  .institutional-heading {
+    @apply font-display font-extrabold uppercase tracking-wide text-[#0B1F51];
+  }
+}

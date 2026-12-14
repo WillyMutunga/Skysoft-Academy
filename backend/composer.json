@@ -1,0 +1,21 @@
+{
+    "name": "skysoft-systems/skysoft-academy-api",
+    "description": "SkySoft Academy — School of Technology & Innovation LMS RESTful API (PHP 8+, PDO PostgreSQL, JWT, Safaricom Daraja M-Pesa)",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.1",
+        "ext-pdo": "*",
+        "ext-pdo_pgsql": "*",
+        "ext-curl": "*",
+        "ext-json": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "SkySoft\\": "src/"
+        }
+    },
+    "scripts": {
+        "serve": "php -S 127.0.0.1:8000 -t public"
+    }
+}
