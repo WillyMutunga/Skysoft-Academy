@@ -108,7 +108,9 @@ async function request(path, options = {}, localFallbackHandler = null) {
   } catch (err) {
     // Engage local preview mirror when backend is offline or local PostgreSQL is not yet initialized
     const isDbNotConfigured =
-      err && err.status === 500 && /Database connection failed/i.test(String(err.message || ''));
+      err &&
+      err.status === 500 &&
+      /Database connection failed|internal server error|driver|could not connect/i.test(String(err.message || ''));
     if (err && typeof err.status === 'number' && !isDbNotConfigured) {
       throw err;
     }
