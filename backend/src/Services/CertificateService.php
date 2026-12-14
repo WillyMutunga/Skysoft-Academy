@@ -342,10 +342,6 @@ final class CertificateService
         $stream .= "0 0.20 0.80 rg 36 462 770 97 re f\n";
         // Gold Accent Strip under Header Banner
         $stream .= "0.98 0.80 0.08 rg 36 455 770 7 re f\n";
-        // Crimson Red Crest Ribbon (#D32F2F -> 0.83, 0.18, 0.18)
-        $stream .= "0.83 0.18 0.18 rg 640 462 150 97 re f\n";
-        // Bottom Deep Navy Verification Footer Strip (#0B1F51 -> 0.04, 0.12, 0.32)
-        $stream .= "0.04 0.12 0.32 rg 36 36 770 54 re f\n";
 
         // Embed untouched square SkySoft Academy logo on crisp white badge
         $titleX = 62;
@@ -358,45 +354,37 @@ final class CertificateService
         // Institutional Header Text
         $stream .= "BT /F2 24 Tf 1 1 1 rg {$titleX} 518 Td (SKYSOFT ACADEMY) Tj ET\n";
         $stream .= "BT /F1 10.5 Tf 0.98 0.80 0.08 rg {$titleX} 496 Td (SCHOOL OF TECHNOLOGY & INNOVATION  |  POWERED BY SKYSOFT SYSTEMS) Tj ET\n";
-        $stream .= "BT /F2 10 Tf 1 1 1 rg 662 518 Td (OFFICIAL SEAL) Tj ET\n";
-        $stream .= "BT /F1 9 Tf 0.98 0.80 0.08 rg 655 500 Td (VERIFIED CREDENTIAL) Tj ET\n";
-        $stream .= "BT /F2 9 Tf 1 1 1 rg 658 482 Td ({$certCode}) Tj ET\n";
 
         // Main Title
-        $stream .= "BT /F2 28 Tf 0.04 0.12 0.32 rg 205 404 Td (CERTIFICATE OF COMPETENCE) Tj ET\n";
-        $stream .= "BT /F1 13 Tf 0.35 0.40 0.50 rg 305 376 Td (THIS IS TO PROUDLY CERTIFY THAT) Tj ET\n";
+        $stream .= "BT /F2 28 Tf 0.04 0.12 0.32 rg 205 398 Td (CERTIFICATE OF COMPETENCE) Tj ET\n";
+        $stream .= "BT /F1 13 Tf 0.35 0.40 0.50 rg 305 368 Td (THIS IS TO PROUDLY CERTIFY THAT) Tj ET\n";
 
         // Student Name (centered approximation)
         $nameX = max(60, (int) (421 - (strlen($studentName) * 7.5)));
-        $stream .= "BT /F2 26 Tf 0 0.20 0.80 rg {$nameX} 332 Td ({$studentName}) Tj ET\n";
+        $stream .= "BT /F2 26 Tf 0 0.20 0.80 rg {$nameX} 322 Td ({$studentName}) Tj ET\n";
         // Gold underline beneath student name
-        $stream .= "0.98 0.80 0.08 RG 2 w 190 320 m 652 320 l S\n";
+        $stream .= "0.98 0.80 0.08 RG 2 w 190 310 m 652 310 l S\n";
 
-        $stream .= "BT /F1 13 Tf 0.20 0.25 0.35 rg 178 292 Td (has successfully completed all coursework, practical assessments, and exams for) Tj ET\n";
+        $stream .= "BT /F1 13 Tf 0.20 0.25 0.35 rg 178 280 Td (has successfully completed all coursework, practical assessments, and exams for) Tj ET\n";
 
         // Course Title
         $courseX = max(60, (int) (421 - (strlen($courseTitle) * 5.2)));
-        $stream .= "BT /F2 18 Tf 0.04 0.12 0.32 rg {$courseX} 254 Td ({$courseTitle}) Tj ET\n";
+        $stream .= "BT /F2 18 Tf 0.04 0.12 0.32 rg {$courseX} 240 Td ({$courseTitle}) Tj ET\n";
 
         // Crimson Red Course Metadata Pill
-        $stream .= "0.83 0.18 0.18 rg 270 212 302 26 re f\n";
+        $stream .= "0.83 0.18 0.18 rg 270 196 302 26 re f\n";
         $pillText = "{$courseCode}  |  {$duration}  |  Issued {$issuedDate}";
         $pillX = max(278, (int) (421 - (strlen($pillText) * 2.7)));
-        $stream .= "BT /F2 10 Tf 1 1 1 rg {$pillX} 221 Td ({$pillText}) Tj ET\n";
+        $stream .= "BT /F2 10 Tf 1 1 1 rg {$pillX} 205 Td ({$pillText}) Tj ET\n";
 
-        // Signature Lines
-        $stream .= "0.04 0.12 0.32 RG 1 w 95 142 m 295 142 l S\n";
-        $stream .= "BT /F2 11 Tf 0.04 0.12 0.32 rg 128 126 Td (Eng. Samuel Kariuki) Tj ET\n";
-        $stream .= "BT /F1 9 Tf 0.35 0.40 0.50 rg 112 112 Td (Academic Registrar, SkySoft Academy) Tj ET\n";
+        // Signature Lines (balanced lower area)
+        $stream .= "0.04 0.12 0.32 RG 1 w 95 108 m 295 108 l S\n";
+        $stream .= "BT /F2 11 Tf 0.04 0.12 0.32 rg 128 92 Td (Eng. Samuel Kariuki) Tj ET\n";
+        $stream .= "BT /F1 9 Tf 0.35 0.40 0.50 rg 112 78 Td (Academic Registrar, SkySoft Academy) Tj ET\n";
 
-        $stream .= "0.04 0.12 0.32 RG 1 w 547 142 m 747 142 l S\n";
-        $stream .= "BT /F2 11 Tf 0.04 0.12 0.32 rg 585 126 Td (Director of Academics) Tj ET\n";
-        $stream .= "BT /F1 9 Tf 0.35 0.40 0.50 rg 582 112 Td (SkySoft Systems Accreditation) Tj ET\n";
-
-        // Footer Verification Hash & URL
-        $stream .= "BT /F2 9 Tf 0.98 0.80 0.08 rg 52 70 Td (CRYPTOGRAPHIC VERIFICATION) Tj ET\n";
-        $stream .= "BT /F1 8 Tf 1 1 1 rg 52 56 Td (SHA-256 Hash: {$hash}) Tj ET\n";
-        $stream .= "BT /F1 8 Tf 0.85 0.90 1 rg 52 44 Td (Verify Online: {$verifyUrl}) Tj ET\n";
+        $stream .= "0.04 0.12 0.32 RG 1 w 547 108 m 747 108 l S\n";
+        $stream .= "BT /F2 11 Tf 0.04 0.12 0.32 rg 585 92 Td (Director of Academics) Tj ET\n";
+        $stream .= "BT /F1 9 Tf 0.35 0.40 0.50 rg 582 78 Td (SkySoft Systems Accreditation) Tj ET\n";
 
         return self::buildPdfDocument($stream, $logoInfo);
     }

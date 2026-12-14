@@ -62,10 +62,6 @@ export async function downloadCertificatePdf(cert) {
   doc.setFillColor(250, 204, 21);
   doc.rect(14, 48, width - 28, 2.5, 'F');
 
-  // Crimson Red Crest Ribbon on top right (#D32F2F)
-  doc.setFillColor(211, 47, 47);
-  doc.rect(width - 72, 14, 58, 34, 'F');
-
   // Exact Uncropped SkySoft Academy Crest Logo on White Frame
   const logoDataUrl = await loadAcademyLogoDataUrl();
   doc.setFillColor(255, 255, 255);
@@ -85,39 +81,27 @@ export async function downloadCertificatePdf(cert) {
   doc.setFontSize(9.5);
   doc.text('SCHOOL OF TECHNOLOGY & INNOVATION  •  POWERED BY SKYSOFT SYSTEMS', 50, 37.5);
 
-  // Crest Ribbon Text
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.text('OFFICIAL CREDENTIAL', width - 43, 25, { align: 'center' });
-  doc.setTextColor(250, 204, 21);
-  doc.setFontSize(8);
-  doc.text('VERIFIED BY REGISTRY', width - 43, 31, { align: 'center' });
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(9.5);
-  doc.text(cert.certificate_code || 'SSA-2026', width - 43, 39, { align: 'center' });
-
   // Main Certificate Heading
   doc.setTextColor(11, 31, 81);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(26);
-  doc.text('CERTIFICATE OF COMPETENCE', width / 2, 68, { align: 'center' });
+  doc.setFontSize(27);
+  doc.text('CERTIFICATE OF COMPETENCE', width / 2, 72, { align: 'center' });
 
   doc.setTextColor(71, 85, 105);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(11);
-  doc.text('THIS IS TO PROUDLY CERTIFY THAT', width / 2, 79, { align: 'center' });
+  doc.text('THIS IS TO PROUDLY CERTIFY THAT', width / 2, 83, { align: 'center' });
 
   // Student Name in Royal Blue
   doc.setTextColor(0, 51, 204);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(25);
-  doc.text((cert.student_name || 'SkySoft Scholar').toUpperCase(), width / 2, 95, { align: 'center' });
+  doc.setFontSize(26);
+  doc.text((cert.student_name || 'SkySoft Scholar').toUpperCase(), width / 2, 100, { align: 'center' });
 
   // Gold Underline under student name
   doc.setDrawColor(250, 204, 21);
   doc.setLineWidth(1);
-  doc.line(75, 99, width - 75, 99);
+  doc.line(75, 104, width - 75, 104);
 
   doc.setTextColor(51, 65, 85);
   doc.setFont('helvetica', 'normal');
@@ -125,15 +109,15 @@ export async function downloadCertificatePdf(cert) {
   doc.text(
     'has successfully completed all hands-on coursework, practical modules, and competency assessments for',
     width / 2,
-    110,
+    116,
     { align: 'center' }
   );
 
   // Course Title in Deep Navy
   doc.setTextColor(11, 31, 81);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(17);
-  doc.text(cert.course_title || 'Technology Short Course', width / 2, 122, { align: 'center' });
+  doc.setFontSize(18);
+  doc.text(cert.course_title || 'Technology Short Course', width / 2, 128, { align: 'center' });
 
   // Crimson Red Course Detail Pill
   const issuedFormatted = new Date(cert.issued_at || Date.now()).toLocaleDateString('en-KE', {
@@ -142,67 +126,49 @@ export async function downloadCertificatePdf(cert) {
     day: 'numeric',
   });
   doc.setFillColor(211, 47, 47);
-  doc.roundedRect(78, 128, 141, 10, 2, 2, 'F');
+  doc.roundedRect(78, 135, 141, 10, 2, 2, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.text(
     `${cert.course_code || 'SSA-TECH'}   |   ${cert.duration_label || 'Short Course'}   |   Issued ${issuedFormatted}`,
     width / 2,
-    134.5,
+    141.5,
     { align: 'center' }
   );
 
-  // Signatures
+  // Signatures (cleanly balanced inside bottom area)
   doc.setDrawColor(11, 31, 81);
   doc.setLineWidth(0.5);
-  doc.line(35, 158, 100, 158);
+  doc.line(35, 171, 100, 171);
   doc.setTextColor(11, 31, 81);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text('Eng. Samuel Kariuki', 67.5, 164, { align: 'center' });
+  doc.text('Eng. Samuel Kariuki', 67.5, 177, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('Academic Registrar, SkySoft Academy', 67.5, 169, { align: 'center' });
+  doc.text('Academic Registrar, SkySoft Academy', 67.5, 182.5, { align: 'center' });
 
-  doc.line(132, 158, 197, 158);
+  doc.line(132, 171, 197, 171);
   doc.setTextColor(11, 31, 81);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text('Director of Innovation', 164.5, 164, { align: 'center' });
+  doc.text('Director of Innovation', 164.5, 177, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('SkySoft Systems Accreditation Board', 164.5, 169, { align: 'center' });
+  doc.text('SkySoft Systems Accreditation Board', 164.5, 182.5, { align: 'center' });
 
-  // QR Code Box (Right side above footer)
+  // Discreet QR Code Box (Bottom Right)
   doc.setDrawColor(0, 51, 204);
   doc.setLineWidth(0.6);
-  doc.rect(240, 134, 34, 34);
-  doc.addImage(qrDataUrl, 'PNG', 241.5, 135.5, 31, 31);
+  doc.rect(240, 149, 34, 34);
+  doc.addImage(qrDataUrl, 'PNG', 241.5, 150.5, 31, 31);
   doc.setTextColor(11, 31, 81);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.text('SCAN TO VERIFY', 257, 172.5, { align: 'center' });
-
-  // Deep Navy Verification Footer Strip
-  doc.setFillColor(11, 31, 81);
-  doc.rect(14, 176, width - 28, 20, 'F');
-  doc.setTextColor(250, 204, 21);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.text('CRYPTOGRAPHIC SHA-256 VERIFICATION FINGERPRINT', 20, 183);
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('courier', 'normal');
-  doc.setFontSize(8);
-  doc.text(`SHA-256: ${cert.verification_hash || ''}`, 20, 188.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(219, 234, 254);
-  doc.setFontSize(7.8);
-  doc.text(`Public Registry URL: ${verifyUrl}`, 20, 193.5);
+  doc.text('SCAN TO VERIFY', 257, 188, { align: 'center' });
 
   doc.save(`SkySoft-Academy-Certificate-${cert.certificate_code}.pdf`);
 }
