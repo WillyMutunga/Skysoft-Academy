@@ -1,6 +1,24 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 
+let cachedLogoDataUrl = null;
+async function loadAcademyLogoDataUrl() {
+  if (cachedLogoDataUrl) return cachedLogoDataUrl;
+  try {
+    const resp = await fetch('/logo.jpg');
+    const blob = await resp.blob();
+    cachedLogoDataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    return cachedLogoDataUrl;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Generates and downloads a publication-grade SkySoft Academy Certificate of Competence PDF
  * styled in Royal Blue (#0033CC), Deep Navy (#0B1F51), Crimson Red (#D32F2F), Vibrant Gold (#FACC15), and White,
@@ -48,26 +66,24 @@ export async function downloadCertificatePdf(cert) {
   doc.setFillColor(211, 47, 47);
   doc.rect(width - 72, 14, 58, 34, 'F');
 
-  // Crest Emblem Circle (Gold ring + White shield accent)
-  doc.setFillColor(250, 204, 21);
-  doc.circle(30, 31, 10, 'F');
-  doc.setFillColor(11, 31, 81);
-  doc.circle(30, 31, 7.8, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.text('SSA', 30, 32.5, { align: 'center' });
+  // Exact Uncropped SkySoft Academy Crest Logo on White Frame
+  const logoDataUrl = await loadAcademyLogoDataUrl();
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(17, 17, 28, 28, 2, 2, 'F');
+  if (logoDataUrl) {
+    doc.addImage(logoDataUrl, 'JPEG', 18, 18, 26, 26);
+  }
 
   // Academy Header Typography
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(22);
-  doc.text('SKYSOFT ACADEMY', 45, 29);
+  doc.text('SKYSOFT ACADEMY', 50, 29);
 
   doc.setTextColor(250, 204, 21);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.text('SCHOOL OF TECHNOLOGY & INNOVATION  •  POWERED BY SKYSOFT SYSTEMS', 45, 37.5);
+  doc.text('SCHOOL OF TECHNOLOGY & INNOVATION  •  POWERED BY SKYSOFT SYSTEMS', 50, 37.5);
 
   // Crest Ribbon Text
   doc.setTextColor(255, 255, 255);
@@ -194,25 +210,32 @@ export async function downloadCertificatePdf(cert) {
 /**
  * Generates and downloads an official SkySoft Academy M-Pesa Payment Receipt PDF.
  */
-export function downloadMpesaReceiptPdf(receipt, student) {
+export async function downloadMpesaReceiptPdf(receipt, student) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const logoDataUrl = await loadAcademyLogoDataUrl();
 
   // Header Banner
   doc.setFillColor(0, 51, 204);
-  doc.rect(0, 0, 210, 38, 'F');
+  doc.rect(0, 0, 210, 40, 'F');
   doc.setFillColor(250, 204, 21);
-  doc.rect(0, 38, 210, 2.5, 'F');
+  doc.rect(0, 40, 210, 2.5, 'F');
+
+  if (logoDataUrl) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(14, 6, 28, 28, 2, 2, 'F');
+    doc.addImage(logoDataUrl, 'JPEG', 15, 7, 26, 26);
+  }
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(20);
-  doc.text('SKYSOFT ACADEMY', 18, 18);
-  doc.setFontSize(9.5);
+  doc.setFontSize(19);
+  doc.text('SKYSOFT ACADEMY', 47, 19);
+  doc.setFontSize(8.5);
   doc.setTextColor(250, 204, 21);
-  doc.text('SCHOOL OF TECHNOLOGY & INNOVATION • POWERED BY SKYSOFT SYSTEMS', 18, 26);
+  doc.text('SCHOOL OF TECHNOLOGY & INNOVATION • POWERED BY SKYSOFT SYSTEMS', 47, 27);
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(11);
-  doc.text('OFFICIAL M-PESA TUITION RECEIPT', 192, 20, { align: 'right' });
+  doc.setFontSize(10);
+  doc.text('OFFICIAL M-PESA TUITION RECEIPT', 196, 19, { align: 'right' });
 
   // Status Badge
   const isPaid = receipt.status === 'completed';

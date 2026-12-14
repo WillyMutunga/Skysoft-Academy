@@ -13,8 +13,12 @@ export default function Footer() {
           {/* Institutional Identity */}
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-[#0033CC] shadow-sm ring-2 ring-[#FACC15]">
-                <GraduationCap className="h-6 w-6" />
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-sm ring-2 ring-[#FACC15]">
+                <img
+                  src="/logo.jpg"
+                  alt="SkySoft Academy Logo"
+                  className="h-full w-full object-contain"
+                />
               </div>
               <div>
                 <h3 className="font-display text-lg font-extrabold uppercase tracking-wide text-white">

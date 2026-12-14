@@ -119,8 +119,12 @@ export default function VerifyCertificatePage() {
             {/* Top Seal Banner */}
             <div className="flex flex-wrap items-center justify-between gap-4 bg-[#0033CC] px-6 py-5 text-white">
               <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#FACC15] text-[#0B1F51] shadow">
-                  <Award className="h-7 w-7" />
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow ring-2 ring-[#FACC15]">
+                  <img
+                    src="/logo.jpg"
+                    alt="SkySoft Academy Official Crest"
+                    className="h-full w-full object-contain"
+                  />
                 </div>
                 <div>
                   <div className="text-xs font-extrabold uppercase tracking-widest text-[#FACC15]">

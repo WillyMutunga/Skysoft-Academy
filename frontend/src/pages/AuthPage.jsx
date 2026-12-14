@@ -51,8 +51,12 @@ export default function AuthPage() {
       <div className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl">
         {/* Institutional Header */}
         <div className="bg-[#0033CC] px-6 py-7 text-center text-white">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-[#0033CC] ring-2 ring-[#FACC15]">
-            <GraduationCap className="h-7 w-7" />
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl bg-white p-1.5 shadow-md ring-2 ring-[#FACC15]">
+            <img
+              src="/logo.jpg"
+              alt="SkySoft Academy Logo"
+              className="h-full w-full object-contain"
+            />
           </div>
           <h1 className="mt-3 font-display text-2xl font-extrabold uppercase tracking-tight">
             SkySoft Academy Portal

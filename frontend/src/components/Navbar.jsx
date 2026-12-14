@@ -65,9 +65,11 @@ export default function Navbar() {
       <div className="flex h-16 w-full items-center justify-between px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Institutional Crest Brand */}
         <Link to="/" className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0033CC] text-white shadow-sm ring-2 ring-[#FACC15]">
-            <GraduationCap className="h-6 w-6" />
-          </div>
+          <img
+            src="/logo.jpg"
+            alt="SkySoft Academy — School of Technology & Innovation"
+            className="h-12 w-12 shrink-0 rounded-lg bg-white object-contain"
+          />
           <div className="leading-tight">
             <div className="font-display text-lg font-extrabold uppercase tracking-tight text-[#0B1F51]">
               SkySoft <span className="text-[#0033CC]">Academy</span>

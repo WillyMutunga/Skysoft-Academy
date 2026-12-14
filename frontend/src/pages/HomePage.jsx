@@ -99,16 +99,23 @@ export default function HomePage() {
             {/* Right Institutional Highlights Card */}
             <div className="lg:col-span-5">
               <div className="rounded-2xl border border-white/20 bg-white p-6 text-[#0B1F51] shadow-xl">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                  <div>
-                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#0033CC]">
-                      Academic Standards
+                <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div className="flex items-center gap-3">
+                    <img
+                      src="/logo.jpg"
+                      alt="SkySoft Academy Crest"
+                      className="h-14 w-14 shrink-0 rounded-xl bg-white object-contain"
+                    />
+                    <div>
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#0033CC]">
+                        Academic Standards
+                      </div>
+                      <h2 className="font-display text-lg font-extrabold uppercase text-[#0B1F51]">
+                        Why SkySoft Academy?
+                      </h2>
                     </div>
-                    <h2 className="font-display text-lg font-extrabold uppercase text-[#0B1F51]">
-                      Why SkySoft Academy?
-                    </h2>
                   </div>
-                  <span className="rounded-lg bg-[#D32F2F] px-3 py-1 text-xs font-extrabold uppercase text-white">
+                  <span className="shrink-0 rounded-lg bg-[#D32F2F] px-3 py-1 text-xs font-extrabold uppercase text-white">
                     Certified
                   </span>
                 </div>
