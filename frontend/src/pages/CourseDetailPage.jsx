@@ -9,13 +9,16 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Eye,
   FileText,
   HelpCircle,
   PlayCircle,
   ShieldCheck,
   Smartphone,
+  Star,
   User,
   Wrench,
+  X,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -28,10 +31,13 @@ export default function CourseDetailPage() {
 
   const [course, setCourse] = useState(null);
   const [enrollment, setEnrollment] = useState(null);
+  const [reviews, setReviews] = useState([]);
+  const [avgRating, setAvgRating] = useState(5.0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [openModules, setOpenModules] = useState({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [previewLesson, setPreviewLesson] = useState(null);
 
   const loadCourse = () => {
     setLoading(true);
@@ -40,6 +46,8 @@ export default function CourseDetailPage() {
       .then((res) => {
         setCourse(res.course);
         setEnrollment(res.enrollment || null);
+        setReviews(res.reviews || []);
+        setAvgRating(res.average_rating || 5.0);
         if (res.course?.modules?.length) {
           setOpenModules({ [res.course.modules[0].id]: true });
         }
@@ -103,14 +111,15 @@ export default function CourseDetailPage() {
                 <span className="rounded-full bg-white/15 px-3 py-1 font-mono text-xs font-bold text-white">
                   {course.code}
                 </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-[#FACC15]">
+                  <Star className="h-3.5 w-3.5 fill-[#FACC15]" /> {avgRating} ({reviews.length || 1} reviews)
+                </span>
               </div>
 
               <h1 className="mt-4 font-display text-3xl font-extrabold leading-tight sm:text-4xl">
                 {course.title}
               </h1>
-              <p className="mt-3 text-base leading-relaxed text-blue-100">
-                {course.description}
-              </p>
+              <p className="mt-3 text-base leading-relaxed text-blue-100">{course.description}</p>
 
               <div className="mt-6 flex flex-wrap gap-5 text-sm text-blue-100">
                 <span className="inline-flex items-center gap-1.5">
@@ -130,70 +139,77 @@ export default function CourseDetailPage() {
 
             {/* Enrollment Action Card */}
             <div className="lg:col-span-4">
-              <div className="rounded-2xl border border-white/20 bg-white p-6 text-[#0B1F51] shadow-2xl">
-                <div className="flex items-baseline justify-between border-b border-slate-100 pb-4">
-                  <div>
-                    <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-                      Total Tuition Fee
+              <div className="overflow-hidden rounded-2xl border border-white/20 bg-white text-[#0B1F51] shadow-2xl">
+                {course.thumbnail_url && (
+                  <img
+                    src={course.thumbnail_url}
+                    alt={course.title}
+                    className="h-44 w-full object-cover"
+                  />
+                )}
+                <div className="p-6">
+                  <div className="flex items-baseline justify-between border-b border-slate-100 pb-4">
+                    <div>
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                        Total Tuition Fee
+                      </div>
+                      <div className="font-display text-3xl font-extrabold text-[#0B1F51]">
+                        KES {Number(course.fee_kes).toLocaleString()}
+                      </div>
                     </div>
-                    <div className="font-display text-3xl font-extrabold text-[#0B1F51]">
-                      KES {Number(course.fee_kes).toLocaleString()}
-                    </div>
+                    <span className="rounded-lg bg-[#FEF9C3] px-2.5 py-1 text-xs font-extrabold text-[#0B1F51]">
+                      All-Inclusive
+                    </span>
                   </div>
-                  <span className="rounded-lg bg-[#FEF9C3] px-2.5 py-1 text-xs font-extrabold text-[#0B1F51]">
-                    All-Inclusive
-                  </span>
-                </div>
 
-                {/* Flexible Study Modes */}
-                <div className="mt-4">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#0033CC]">
-                    <Calendar className="h-3.5 w-3.5" />
-                    Flexible Study Modes
+                  <div className="mt-4">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#0033CC]">
+                      <Calendar className="h-3.5 w-3.5" />
+                      Flexible Study Modes
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {(course.study_modes || []).map((mode) => (
+                        <span
+                          key={mode}
+                          className="rounded-lg bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-[#0B1F51] ring-1 ring-slate-200"
+                        >
+                          {mode}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {(course.study_modes || []).map((mode) => (
-                      <span
-                        key={mode}
-                        className="rounded-lg bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-[#0B1F51] ring-1 ring-slate-200"
+
+                  <div className="mt-6 space-y-2.5">
+                    {isEnrolled || isStaff ? (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/learn/${course.slug}`)}
+                        className="btn-royal w-full py-3.5 text-sm font-extrabold uppercase tracking-wider"
                       >
-                        {mode}
-                      </span>
-                    ))}
+                        <PlayCircle className="h-5 w-5" />
+                        {isEnrolled ? 'Continue to Classroom' : 'Preview Classroom (Staff)'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!user) {
+                            navigate('/login', { state: { from: `/courses/${course.slug}` } });
+                            return;
+                          }
+                          setCheckoutOpen(true);
+                        }}
+                        className="btn-crimson w-full py-3.5 text-sm font-extrabold uppercase tracking-wider shadow-md"
+                      >
+                        <Smartphone className="h-5 w-5" />
+                        Enroll Now via M-Pesa
+                      </button>
+                    )}
+                    <p className="text-center text-xs text-slate-500">
+                      <ShieldCheck className="mr-1 inline h-3.5 w-3.5 text-[#0033CC]" />
+                      Instant STK Push &amp; Manual Paybill 522533 supported
+                    </p>
                   </div>
-                </div>
-
-                {/* Primary Enrollment CTA */}
-                <div className="mt-6 space-y-2.5">
-                  {isEnrolled || isStaff ? (
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/learn/${course.slug}`)}
-                      className="btn-royal w-full py-3.5 text-sm font-extrabold uppercase tracking-wider"
-                    >
-                      <PlayCircle className="h-5 w-5" />
-                      {isEnrolled ? 'Continue to Classroom' : 'Preview Classroom (Staff)'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!user) {
-                          navigate('/login', { state: { from: `/courses/${course.slug}` } });
-                          return;
-                        }
-                        setCheckoutOpen(true);
-                      }}
-                      className="btn-crimson w-full py-3.5 text-sm font-extrabold uppercase tracking-wider shadow-md"
-                    >
-                      <Smartphone className="h-5 w-5" />
-                      Enroll Now via M-Pesa
-                    </button>
-                  )}
-                  <p className="text-center text-xs text-slate-500">
-                    <ShieldCheck className="mr-1 inline h-3.5 w-3.5 text-[#0033CC]" />
-                    Instant STK Push &amp; Manual Paybill 522533 supported
-                  </p>
                 </div>
               </div>
             </div>
@@ -201,15 +217,13 @@ export default function CourseDetailPage() {
         </div>
       </section>
 
-      {/* Main Content: Practical Outcomes + Module-by-Module Curriculum */}
+      {/* Main Content: Practical Outcomes + Curriculum + Verified Reviews */}
       <section className="w-full px-4 pt-10 sm:px-6 lg:px-10 xl:px-14">
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           <div className="space-y-8 lg:col-span-8">
             {/* Practical Hands-On Outcomes */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card sm:p-8">
-              <h2 className="institutional-heading text-xl">
-                Practical Hands-On Learning Outcomes
-              </h2>
+              <h2 className="institutional-heading text-xl">Practical Hands-On Learning Outcomes</h2>
               <p className="mt-1 text-sm text-slate-500">
                 Competencies you will build, test, and demonstrate before graduation:
               </p>
@@ -226,15 +240,13 @@ export default function CourseDetailPage() {
               </div>
             </div>
 
-            {/* Module-by-Module Curriculum Outline */}
+            {/* Module-by-Module Curriculum Outline with Clickable Free Previews */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card sm:p-8">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="institutional-heading text-xl">
-                    Module-by-Module Curriculum Outline
-                  </h2>
+                  <h2 className="institutional-heading text-xl">Module-by-Module Curriculum Outline</h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    {course.modules?.length || 0} structured modules with video walkthroughs, technical notes, downloadable labs, and end-of-module quizzes.
+                    Click any <strong className="text-[#0033CC]">Free Preview</strong> lesson to sample the course before enrolling.
                   </p>
                 </div>
                 <span className="rounded-lg bg-[#EBF0FF] px-3 py-1 text-xs font-extrabold uppercase text-[#0033CC]">
@@ -246,10 +258,7 @@ export default function CourseDetailPage() {
                 {(course.modules || []).map((mod, idx) => {
                   const isOpen = !!openModules[mod.id];
                   return (
-                    <div
-                      key={mod.id}
-                      className="overflow-hidden rounded-xl border border-slate-200 bg-white"
-                    >
+                    <div key={mod.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
                       <button
                         type="button"
                         onClick={() => toggleModule(mod.id)}
@@ -273,12 +282,10 @@ export default function CourseDetailPage() {
 
                       {isOpen && (
                         <div className="border-t border-slate-200 bg-white px-5 py-4">
-                          {mod.description && (
-                            <p className="mb-3 text-sm text-slate-600">{mod.description}</p>
-                          )}
+                          {mod.description && <p className="mb-3 text-sm text-slate-600">{mod.description}</p>}
                           <ul className="divide-y divide-slate-100">
                             {(mod.lessons || []).map((les) => (
-                              <li key={les.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                              <li key={les.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
                                 <div className="flex items-center gap-2.5 text-[#0B1F51]">
                                   {les.content_type === 'video' ? (
                                     <PlayCircle className="h-4 w-4 shrink-0 text-[#0033CC]" />
@@ -289,9 +296,20 @@ export default function CourseDetailPage() {
                                   )}
                                   <span className="font-medium">{les.title}</span>
                                 </div>
-                                <span className="shrink-0 text-xs font-semibold text-slate-500">
-                                  {les.duration_minutes} min
-                                </span>
+                                <div className="flex items-center gap-2.5">
+                                  {les.is_free_preview && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPreviewLesson(les)}
+                                      className="inline-flex items-center gap-1 rounded-full bg-[#EBF0FF] px-3 py-1 text-[11px] font-extrabold text-[#0033CC] hover:bg-[#0033CC] hover:text-white"
+                                    >
+                                      <Eye className="h-3 w-3" /> Free Preview
+                                    </button>
+                                  )}
+                                  <span className="shrink-0 text-xs font-semibold text-slate-500">
+                                    {les.duration_minutes} min
+                                  </span>
+                                </div>
                               </li>
                             ))}
                             <li className="flex items-center justify-between gap-3 py-2.5 text-sm">
@@ -311,9 +329,43 @@ export default function CourseDetailPage() {
                 })}
               </div>
             </div>
+
+            {/* Verified Student Reviews */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card sm:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="institutional-heading text-xl">Verified Learner Reviews</h2>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF9C3] px-3 py-1 text-xs font-extrabold text-[#0B1F51]">
+                  <Star className="h-4 w-4 fill-[#EAB308] text-[#EAB308]" />
+                  {avgRating} / 5.0 Average
+                </div>
+              </div>
+              {reviews.length === 0 ? (
+                <p className="mt-4 text-sm text-slate-500">
+                  Be among the first enrolled learners to rate this course inside the Course Player!
+                </p>
+              ) : (
+                <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {reviews.map((rev) => (
+                    <div key={rev.id} className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+                      <div className="flex items-center justify-between">
+                        <span className="font-display text-sm font-extrabold text-[#0B1F51]">
+                          {rev.student_name}
+                        </span>
+                        <span className="flex items-center gap-0.5 text-[#EAB308]">
+                          {Array.from({ length: Number(rev.rating || 5) }).map((_, i) => (
+                            <Star key={i} className="h-3.5 w-3.5 fill-[#EAB308]" />
+                          ))}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs leading-relaxed text-slate-600">{rev.comment}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Right Sidebar: Credential & Support Box */}
+          {/* Right Sidebar */}
           <aside className="space-y-6 lg:col-span-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card">
               <div className="flex items-center gap-2.5">
@@ -341,6 +393,59 @@ export default function CourseDetailPage() {
           </aside>
         </div>
       </section>
+
+      {/* FREE LESSON PREVIEW MODAL */}
+      {previewLesson && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F51]/70 p-4 backdrop-blur-sm">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0033CC] px-6 py-4 text-white">
+              <div>
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#FACC15]">
+                  Free Lesson Preview &bull; {course.title}
+                </div>
+                <h3 className="font-display text-lg font-extrabold">{previewLesson.title}</h3>
+              </div>
+              <button type="button" onClick={() => setPreviewLesson(null)} className="rounded-lg p-1 hover:bg-white/10">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {(previewLesson.preview_video_url || previewLesson.video_url) && (
+              <div className="aspect-video w-full bg-[#0B1F51]">
+                <iframe
+                  src={previewLesson.preview_video_url || previewLesson.video_url}
+                  title={previewLesson.title}
+                  className="h-full w-full"
+                  allowFullScreen
+                />
+              </div>
+            )}
+            <div className="space-y-4 p-6">
+              <div className="whitespace-pre-line text-sm leading-relaxed text-slate-700">
+                {(previewLesson.preview_reading_markdown || previewLesson.reading_markdown || '').replace(/\*\*/g, '')}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                <span className="text-xs font-semibold text-slate-500">
+                  Ready to unlock all lessons, lab files, quizzes, and your verified certificate?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewLesson(null);
+                    if (!user) {
+                      navigate('/login', { state: { from: `/courses/${course.slug}` } });
+                    } else {
+                      setCheckoutOpen(true);
+                    }
+                  }}
+                  className="btn-crimson px-5 py-2 text-xs font-extrabold uppercase"
+                >
+                  Enroll Now — KES {Number(course.fee_kes).toLocaleString()}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <MpesaCheckoutModal
         course={course}

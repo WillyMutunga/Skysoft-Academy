@@ -2,19 +2,24 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Award,
   Ban,
   BookOpen,
   CheckCircle2,
+  ClipboardCheck,
   CreditCard,
   Download,
   ExternalLink,
   Eye,
   EyeOff,
   FilePlus,
+  FileSpreadsheet,
   FolderPlus,
   GraduationCap,
   HelpCircle,
+  Inbox,
   Layers,
   LayoutDashboard,
   LogOut,
@@ -23,9 +28,12 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
+  Shield,
   ShieldCheck,
   Trash2,
   TrendingUp,
+  Upload,
   UserCheck,
   UserCog,
   UserPlus,
@@ -37,6 +45,13 @@ import { api } from '../services/api';
 import { TRACKS } from '../data/seedFallback';
 import { useAuth } from '../context/AuthContext';
 import { downloadMpesaReceiptPdf } from '../services/pdfGenerator';
+import {
+  AdminAuditLogsPanel,
+  AdminCertificatesPanel,
+  AdminInquiriesPanel,
+  AdminSettingsPanel,
+  AdminSubmissionsPanel,
+} from '../components/AdminExtraPanels';
 
 export default function AdminPortalPage() {
   const { user, logout } = useAuth();
@@ -57,6 +72,12 @@ export default function AdminPortalPage() {
   const [users, setUsers] = useState([]);
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('all');
+  const [certificates, setCertificates] = useState([]);
+  const [submissions, setSubmissions] = useState([]);
+  const [inquiries, setInquiries] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [siteSettings, setSiteSettings] = useState({});
+  const [uploading, setUploading] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
@@ -120,24 +141,34 @@ export default function AdminPortalPage() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [ov, cr, enr] = await Promise.all([
+      const [ov, cr, enr, certsRes, subsRes] = await Promise.all([
         api.getAdminOverview(),
         api.getAdminCourses(),
         api.getAdminEnrollments(),
+        api.getAdminCertificates(),
+        api.getAdminSubmissions(),
       ]);
       setMetrics(ov.metrics || {});
       setCourses(cr.courses || []);
       setEnrollments(enr.enrollments || []);
+      setCertificates(certsRes.certificates || []);
+      setSubmissions(subsRes.submissions || []);
       if (cr.courses?.length && !selectedCourseId) {
         setSelectedCourseId(cr.courses[0].id);
       }
       if (isAdmin) {
-        const [pay, usr] = await Promise.all([
+        const [pay, usr, inq, logs, cfg] = await Promise.all([
           api.getAdminPayments(ledgerFilter),
           api.getAdminUsers(),
+          api.getAdminInquiries(),
+          api.getAdminAuditLogs(),
+          api.getAdminSettings(),
         ]);
         setLedger({ totals: pay.totals || {}, transactions: pay.transactions || [] });
         setUsers(usr.users || enr.users || []);
+        setInquiries(inq.inquiries || []);
+        setAuditLogs(logs.logs || []);
+        setSiteSettings(cfg.settings || {});
       } else {
         setUsers(enr.users || []);
       }
@@ -179,6 +210,8 @@ export default function AdminPortalPage() {
         duration_weeks: 6,
         fee_kes: 15000,
         level: 'Beginner to Intermediate',
+        instructor_id: user?.id || '',
+        thumbnail_url: '',
         short_description: '',
         description: '',
         outcomesText: '',
@@ -198,6 +231,8 @@ export default function AdminPortalPage() {
         duration_weeks: c.duration_weeks || 6,
         fee_kes: c.fee_kes || 15000,
         level: c.level || 'Beginner to Intermediate',
+        instructor_id: c.instructor_id || '',
+        thumbnail_url: c.thumbnail_url || '',
         short_description: c.short_description || '',
         description: c.description || '',
         outcomesText: Array.isArray(c.outcomes) ? c.outcomes.join('\n') : '',
@@ -217,6 +252,8 @@ export default function AdminPortalPage() {
         duration_weeks: Number(d.duration_weeks),
         fee_kes: Number(d.fee_kes),
         level: d.level,
+        instructor_id: d.instructor_id ? Number(d.instructor_id) : null,
+        thumbnail_url: d.thumbnail_url || '',
         short_description: d.short_description,
         description: d.description || d.short_description,
         outcomes: d.outcomesText
@@ -254,6 +291,61 @@ export default function AdminPortalPage() {
         }
       }
     );
+  };
+
+  const handleUploadCourseCover = async (file) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const res = await api.uploadAdminFile(file, 'covers');
+      setCourseModal((prev) => ({
+        ...prev,
+        data: { ...prev.data, thumbnail_url: res.file.file_url },
+      }));
+      notify('Course cover image uploaded.');
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleUploadLabResource = async (file) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const res = await api.uploadAdminFile(file, 'resources');
+      setResourceDraft((prev) => ({
+        ...prev,
+        title: prev.title || res.file.original_name,
+        file_url: res.file.file_url,
+        file_type: res.file.file_type,
+        file_size_label: res.file.file_size_label,
+      }));
+      notify(`Uploaded ${res.file.original_name} (${res.file.file_size_label}). Click Attach Resource to save.`);
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleReorderModule = async (id, dir) => {
+    try {
+      await api.reorderModule(id, dir);
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleReorderLesson = async (id, dir) => {
+    try {
+      await api.reorderLesson(id, dir);
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
   const handleTogglePublish = async (courseId) => {
@@ -639,14 +731,25 @@ export default function AdminPortalPage() {
   const pendingPaymentsCount = (ledger.transactions || []).filter((t) =>
     ['pending', 'pending_verification'].includes(t.status)
   ).length;
+  const newInquiriesCount = inquiries.filter((i) => i.status === 'new').length;
+  const pendingSubmissionsCount = submissions.filter((s) => s.status === 'submitted').length;
+  const staffUsers = users.filter((u) => ['admin', 'instructor'].includes(u.role));
 
   const navGroups = [
     {
-      label: 'Management',
+      label: 'Academics',
       items: [
         { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
         { id: 'courses', label: 'Course Catalog', icon: BookOpen, badge: courses.length },
         { id: 'curriculum', label: 'Curriculum Builder', icon: Layers },
+        {
+          id: 'submissions',
+          label: 'Project Grading',
+          icon: ClipboardCheck,
+          badge: pendingSubmissionsCount > 0 ? pendingSubmissionsCount : null,
+          badgeColor: 'bg-[#FACC15] text-[#0B1F51]',
+        },
+        { id: 'certificates', label: 'Certificates', icon: Award, badge: certificates.length },
       ],
     },
     {
@@ -665,19 +768,44 @@ export default function AdminPortalPage() {
           : []),
         { id: 'learners', label: 'Students & Access', icon: Users, badge: enrollments.length },
         ...(isAdmin
-          ? [{ id: 'users', label: 'Users & Roles', icon: UserCog, badge: users.length }]
+          ? [
+              { id: 'users', label: 'Users & Roles', icon: UserCog, badge: users.length },
+              {
+                id: 'inquiries',
+                label: 'Admissions Inbox',
+                icon: Inbox,
+                badge: newInquiriesCount > 0 ? newInquiriesCount : null,
+                badgeColor: 'bg-[#D32F2F] text-white',
+              },
+            ]
           : []),
       ],
     },
+    ...(isAdmin
+      ? [
+          {
+            label: 'Governance',
+            items: [
+              { id: 'audits', label: 'Audit Logs', icon: Shield },
+              { id: 'settings', label: 'Site Settings', icon: Settings },
+            ],
+          },
+        ]
+      : []),
   ];
 
   const sectionMeta = {
     overview: { title: 'Executive Overview', subtitle: 'Real-time academic, enrollment, and M-Pesa revenue performance' },
-    courses: { title: 'Course Catalog & Pricing', subtitle: 'Create, edit, publish/draft, or delete short courses and KES tuition' },
-    curriculum: { title: 'Curriculum Builder', subtitle: 'Add, edit, and delete modules, video/reading lessons, lab files, and MCQ quizzes' },
-    ledger: { title: 'M-Pesa Revenue & Payment Ledger', subtitle: 'Confirm manual Paybill codes, reject invalid attempts, download receipts, and audit Daraja logs' },
-    learners: { title: 'Learner & Access Control', subtitle: 'Grant access, mark completed, revoke/restore, or remove enrollments' },
+    courses: { title: 'Course Catalog & Pricing', subtitle: 'Create, edit, upload covers, assign instructors, publish/draft, or delete courses' },
+    curriculum: { title: 'Curriculum Builder', subtitle: 'Reorder, edit, and delete modules, lessons, uploaded lab files, and MCQ quizzes' },
+    submissions: { title: 'Capstone & Project Grading', subtitle: 'Review student deliverables, assign scores, and provide written instructor feedback' },
+    certificates: { title: 'Certificates Registry', subtitle: 'Inspect, download, manually issue, or revoke verified SkySoft Academy certificates' },
+    ledger: { title: 'M-Pesa Revenue & Payment Ledger', subtitle: 'Confirm manual Paybill codes, reject attempts, download receipts, and export CSV reports' },
+    learners: { title: 'Learner & Access Control', subtitle: 'Grant access, revoke/restore, remove enrollments, and export learner rosters' },
     users: { title: 'Users & Role Management', subtitle: 'Create, edit, suspend, reset passwords, and manage Student, Instructor, and Admin accounts' },
+    inquiries: { title: 'Admissions Inbox', subtitle: 'Respond to prospective student inquiries submitted from the Contact page' },
+    audits: { title: 'Security & Audit Logs', subtitle: 'Chronological accountability trail of admin and system mutations' },
+    settings: { title: 'Platform Settings', subtitle: 'Manage public admissions phone, WhatsApp number, email, campus address, and Paybill display' },
   }[section];
 
   return (
@@ -1272,6 +1400,24 @@ export default function AdminPortalPage() {
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
+                                    disabled={idx === 0}
+                                    onClick={() => handleReorderModule(m.id, 'up')}
+                                    title="Move Module Up"
+                                    className="rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:text-[#0033CC] disabled:opacity-30"
+                                  >
+                                    <ArrowUp className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx === (selectedCourse.modules || []).length - 1}
+                                    onClick={() => handleReorderModule(m.id, 'down')}
+                                    title="Move Module Down"
+                                    className="rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:text-[#0033CC] disabled:opacity-30"
+                                  >
+                                    <ArrowDown className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => openCreateQuizQuestion(m)}
                                     className="inline-flex items-center gap-1 rounded-lg bg-[#FEF9C3] px-2.5 py-1 text-[11px] font-extrabold text-[#0B1F51] hover:bg-[#FACC15]"
                                   >
@@ -1305,7 +1451,7 @@ export default function AdminPortalPage() {
 
                               {/* Lessons List */}
                               <div className="mt-3 space-y-2">
-                                {(m.lessons || []).map((l) => (
+                                {(m.lessons || []).map((l, lIdx) => (
                                   <div key={l.id} className="rounded-lg border border-slate-200 bg-white p-3 text-xs">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <div>
@@ -1314,8 +1460,31 @@ export default function AdminPortalPage() {
                                         </span>
                                         <span className="font-bold text-[#0B1F51]">{l.title}</span>
                                         <span className="ml-2 text-slate-400">({l.duration_minutes}m)</span>
+                                        {l.is_free_preview && (
+                                          <span className="ml-2 rounded bg-[#FEF9C3] px-1.5 py-0.5 text-[10px] font-extrabold text-[#0B1F51]">
+                                            FREE PREVIEW
+                                          </span>
+                                        )}
                                       </div>
                                       <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={lIdx === 0}
+                                          onClick={() => handleReorderLesson(l.id, 'up')}
+                                          title="Move Lesson Up"
+                                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-[#0033CC] disabled:opacity-30"
+                                        >
+                                          <ArrowUp className="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={lIdx === (m.lessons || []).length - 1}
+                                          onClick={() => handleReorderLesson(l.id, 'down')}
+                                          title="Move Lesson Down"
+                                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-[#0033CC] disabled:opacity-30"
+                                        >
+                                          <ArrowDown className="h-3.5 w-3.5" />
+                                        </button>
                                         <button
                                           type="button"
                                           onClick={() =>
@@ -1326,6 +1495,7 @@ export default function AdminPortalPage() {
                                               video_url: l.video_url || '',
                                               duration_minutes: l.duration_minutes || 25,
                                               reading_markdown: l.reading_markdown || '',
+                                              is_free_preview: Boolean(l.is_free_preview),
                                             })
                                           }
                                           title="Edit Lesson"
@@ -1486,14 +1656,25 @@ export default function AdminPortalPage() {
                           </form>
                         )}
 
-                        {/* Attach Downloadable Resource */}
+                        {/* Attach Downloadable Resource with Real Server File Upload */}
                         {allLessonsForSelected.length > 0 && (
                           <form
                             onSubmit={handleAddResource}
                             className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4"
                           >
-                            <div className="text-xs font-extrabold uppercase text-[#0B1F51]">
-                              Attach Downloadable Project File
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-xs font-extrabold uppercase text-[#0B1F51]">
+                                Upload &amp; Attach Real Lab Resource File (PDF, ZIP, CSV, PCAP)
+                              </div>
+                              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0033CC] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#0A369D]">
+                                <Upload className="h-3.5 w-3.5" />
+                                {uploading ? 'Uploading...' : 'Upload File from PC'}
+                                <input
+                                  type="file"
+                                  className="hidden"
+                                  onChange={(e) => handleUploadLabResource(e.target.files?.[0])}
+                                />
+                              </label>
                             </div>
                             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                               <select
@@ -1514,7 +1695,7 @@ export default function AdminPortalPage() {
                                 required
                                 value={resourceDraft.title}
                                 onChange={(e) => setResourceDraft({ ...resourceDraft, title: e.target.value })}
-                                placeholder="Resource title (e.g. Starter Kit.zip)"
+                                placeholder="Resource title (auto-filled on upload)"
                                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
                               />
                               <input
@@ -1522,11 +1703,11 @@ export default function AdminPortalPage() {
                                 required
                                 value={resourceDraft.file_url}
                                 onChange={(e) => setResourceDraft({ ...resourceDraft, file_url: e.target.value })}
-                                placeholder="/downloads/starter-kit.zip"
-                                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                                placeholder="Uploaded /uploads/resources/... URL"
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
                               />
                               <button type="submit" className="btn-outline-royal py-2 text-xs">
-                                Attach Resource
+                                Attach Resource to Lesson
                               </button>
                             </div>
                           </form>
@@ -1574,7 +1755,7 @@ export default function AdminPortalPage() {
                         className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] py-2 pl-9 pr-3 text-xs text-[#0B1F51] focus:border-[#0033CC] focus:bg-white focus:outline-none"
                       />
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {['all', 'completed', 'pending_verification', 'pending', 'cancelled', 'failed'].map(
                         (st) => (
                           <button
@@ -1591,6 +1772,12 @@ export default function AdminPortalPage() {
                           </button>
                         )
                       )}
+                      <a
+                        href={api.getExportUrl('payments')}
+                        className="ml-1 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold uppercase text-white hover:bg-emerald-700"
+                      >
+                        <FileSpreadsheet className="h-3.5 w-3.5" /> Export CSV
+                      </a>
                     </div>
                   </div>
 
@@ -1757,15 +1944,25 @@ export default function AdminPortalPage() {
                       <div className="text-sm font-bold text-[#0B1F51]">
                         Enrolled Learners ({filteredEnrollments.length})
                       </div>
-                      <div className="relative w-full sm:w-72">
-                        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                        <input
-                          type="text"
-                          value={learnerSearch}
-                          onChange={(e) => setLearnerSearch(e.target.value)}
-                          placeholder="Filter by student or course..."
-                          className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] py-2 pl-9 pr-3 text-xs focus:border-[#0033CC] focus:bg-white focus:outline-none"
-                        />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative w-full sm:w-64">
+                          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                          <input
+                            type="text"
+                            value={learnerSearch}
+                            onChange={(e) => setLearnerSearch(e.target.value)}
+                            placeholder="Filter by student or course..."
+                            className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] py-2 pl-9 pr-3 text-xs focus:border-[#0033CC] focus:bg-white focus:outline-none"
+                          />
+                        </div>
+                        {isAdmin && (
+                          <a
+                            href={api.getExportUrl('enrollments')}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-[11px] font-bold uppercase text-white hover:bg-emerald-700"
+                          >
+                            <FileSpreadsheet className="h-3.5 w-3.5" /> Export CSV
+                          </a>
+                        )}
                       </div>
                     </div>
 
@@ -1989,6 +2186,49 @@ export default function AdminPortalPage() {
                   </div>
                 </div>
               )}
+              {/* NEW MANAGEMENT SECTIONS */}
+              {section === 'certificates' && (
+                <AdminCertificatesPanel
+                  certificates={certificates}
+                  users={users}
+                  courses={courses}
+                  isAdmin={isAdmin}
+                  notify={notify}
+                  notifyError={notifyError}
+                  onReload={loadAll}
+                  askConfirm={askConfirm}
+                />
+              )}
+
+              {section === 'submissions' && (
+                <AdminSubmissionsPanel
+                  submissions={submissions}
+                  notify={notify}
+                  notifyError={notifyError}
+                  onReload={loadAll}
+                />
+              )}
+
+              {section === 'inquiries' && isAdmin && (
+                <AdminInquiriesPanel
+                  inquiries={inquiries}
+                  notify={notify}
+                  notifyError={notifyError}
+                  onReload={loadAll}
+                  askConfirm={askConfirm}
+                />
+              )}
+
+              {section === 'audits' && isAdmin && <AdminAuditLogsPanel logs={auditLogs} />}
+
+              {section === 'settings' && isAdmin && (
+                <AdminSettingsPanel
+                  initialSettings={siteSettings}
+                  notify={notify}
+                  notifyError={notifyError}
+                  onReload={loadAll}
+                />
+              )}
             </>
           )}
         </div>
@@ -2092,6 +2332,56 @@ export default function AdminPortalPage() {
                     }
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
+                </div>
+              </div>
+              {isAdmin && (
+                <div>
+                  <label className="block text-xs font-bold uppercase text-[#0B1F51]">Assigned Instructor</label>
+                  <select
+                    value={courseModal.data.instructor_id}
+                    onChange={(e) =>
+                      setCourseModal({
+                        ...courseModal,
+                        data: { ...courseModal.data, instructor_id: e.target.value },
+                      })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                  >
+                    <option value="">Unassigned</option>
+                    {staffUsers.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.full_name} ({st.role})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">
+                  Course Cover Image (JPG/PNG/WebP)
+                </label>
+                <div className="mt-1 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={courseModal.data.thumbnail_url || ''}
+                    onChange={(e) =>
+                      setCourseModal({
+                        ...courseModal,
+                        data: { ...courseModal.data, thumbnail_url: e.target.value },
+                      })
+                    }
+                    placeholder="/uploads/covers/..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <label className="shrink-0 cursor-pointer rounded-xl bg-[#0033CC] px-3 py-2 text-xs font-bold text-white hover:bg-[#0A369D]">
+                    {uploading ? '...' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleUploadCourseCover(e.target.files?.[0])}
+                    />
+                  </label>
                 </div>
               </div>
               <div className="sm:col-span-2">
@@ -2292,6 +2582,15 @@ export default function AdminPortalPage() {
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-xs"
                 />
               </div>
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0B1F51]">
+                <input
+                  type="checkbox"
+                  checked={Boolean(lessonModal.is_free_preview)}
+                  onChange={(e) => setLessonModal({ ...lessonModal, is_free_preview: e.target.checked })}
+                  className="h-4 w-4 accent-[#0033CC]"
+                />
+                Allow Free Public Preview on Course Detail page
+              </label>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"

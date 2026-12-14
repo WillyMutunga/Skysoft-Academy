@@ -9,7 +9,10 @@ use RuntimeException;
 use SkySoft\Config\Database;
 use SkySoft\Core\Request;
 use SkySoft\Core\Response;
+use SkySoft\Services\AuditLogService;
+use SkySoft\Services\CertificateService;
 use SkySoft\Services\MpesaService;
+use SkySoft\Services\UploadService;
 
 final class AdminController
 {
@@ -49,16 +52,33 @@ final class AdminController
     public function listCourses(Request $request): void
     {
         $pdo = Database::connection();
-        $stmt = $pdo->query(
-            "SELECT c.*, u.full_name AS instructor_name,
-                    (SELECT COUNT(*) FROM modules m WHERE m.course_id = c.id) AS module_count,
-                    (SELECT COUNT(*) FROM lessons l JOIN modules m ON m.id = l.module_id WHERE m.course_id = c.id) AS lesson_count,
-                    (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status IN ('active','completed')) AS enrolled_count
-             FROM courses c
-             LEFT JOIN users u ON u.id = c.instructor_id
-             ORDER BY c.id DESC"
-        );
-        $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $isInstructorOnly = ($request->user['role'] ?? '') === 'instructor';
+
+        if ($isInstructorOnly) {
+            $stmt = $pdo->prepare(
+                "SELECT c.*, u.full_name AS instructor_name,
+                        (SELECT COUNT(*) FROM modules m WHERE m.course_id = c.id) AS module_count,
+                        (SELECT COUNT(*) FROM lessons l JOIN modules m ON m.id = l.module_id WHERE m.course_id = c.id) AS lesson_count,
+                        (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status IN ('active','completed')) AS enrolled_count
+                 FROM courses c
+                 LEFT JOIN users u ON u.id = c.instructor_id
+                 WHERE c.instructor_id = :inst
+                 ORDER BY c.id DESC"
+            );
+            $stmt->execute([':inst' => (int) $request->user['id']]);
+            $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } else {
+            $stmt = $pdo->query(
+                "SELECT c.*, u.full_name AS instructor_name,
+                        (SELECT COUNT(*) FROM modules m WHERE m.course_id = c.id) AS module_count,
+                        (SELECT COUNT(*) FROM lessons l JOIN modules m ON m.id = l.module_id WHERE m.course_id = c.id) AS lesson_count,
+                        (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id AND e.status IN ('active','completed')) AS enrolled_count
+                 FROM courses c
+                 LEFT JOIN users u ON u.id = c.instructor_id
+                 ORDER BY c.id DESC"
+            );
+            $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
 
         foreach ($courses as &$course) {
             $course['outcomes'] = is_string($course['outcomes']) ? json_decode($course['outcomes'], true) : $course['outcomes'];
@@ -123,16 +143,19 @@ final class AdminController
             $code = 'SSA-' . strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $track) ?: 'TECH', 0, 4)) . '-' . random_int(200, 999);
         }
 
+        $instructorId = $request->input('instructor_id') ? (int) $request->input('instructor_id') : (int) $request->user['id'];
+        $thumbnailUrl = trim((string) $request->input('thumbnail_url', '')) ?: null;
+
         $pdo = Database::connection();
         $stmt = $pdo->prepare(
             'INSERT INTO courses (
                 slug, code, title, track, short_description, description,
                 outcomes, study_modes, duration_weeks, duration_label,
-                fee_kes, level, instructor_id, is_published
+                fee_kes, level, thumbnail_url, instructor_id, is_published
              ) VALUES (
                 :slug, :code, :title, :track, :sdesc, :desc,
                 :outcomes, :modes, :weeks, :dlabel,
-                :fee, :level, :inst, :pub
+                :fee, :level, :thumb, :inst, :pub
              ) RETURNING *'
         );
         $stmt->execute([
@@ -148,10 +171,12 @@ final class AdminController
             ':dlabel' => $durationWeeks . ' Weeks',
             ':fee' => $feeKes,
             ':level' => $level,
-            ':inst' => (int) $request->user['id'],
+            ':thumb' => $thumbnailUrl,
+            ':inst' => $instructorId,
             ':pub' => $isPublished ? 'true' : 'false',
         ]);
         $course = $stmt->fetch(PDO::FETCH_ASSOC);
+        AuditLogService::record((int) $request->user['id'], 'course.create', 'course', $course['id'] ?? null, ['title' => $title], $request->ip());
 
         Response::json([
             'success' => true,
@@ -182,11 +207,18 @@ final class AdminController
         $outcomes = $request->input('outcomes', json_decode((string) $course['outcomes'], true));
         $studyModes = $request->input('study_modes', json_decode((string) $course['study_modes'], true));
 
+        $instructorId = $request->input('instructor_id') !== null && $request->input('instructor_id') !== ''
+            ? (int) $request->input('instructor_id')
+            : ($course['instructor_id'] ? (int) $course['instructor_id'] : null);
+        $thumbnailUrl = $request->input('thumbnail_url') !== null
+            ? (trim((string) $request->input('thumbnail_url')) ?: null)
+            : ($course['thumbnail_url'] ?? null);
+
         $stmt = $pdo->prepare(
             'UPDATE courses
              SET code = :code, title = :title, track = :track, short_description = :sdesc, description = :desc,
                  duration_weeks = :weeks, duration_label = :dlabel, fee_kes = :fee,
-                 level = :level, is_published = :pub, outcomes = :outcomes, study_modes = :modes
+                 level = :level, thumbnail_url = :thumb, instructor_id = :inst, is_published = :pub, outcomes = :outcomes, study_modes = :modes
              WHERE id = :id
              RETURNING *'
         );
@@ -200,11 +232,15 @@ final class AdminController
             ':dlabel' => $durationWeeks . ' Weeks',
             ':fee' => $feeKes,
             ':level' => $level,
+            ':thumb' => $thumbnailUrl,
+            ':inst' => $instructorId,
             ':pub' => $isPublished ? 'true' : 'false',
             ':outcomes' => json_encode(is_array($outcomes) ? $outcomes : []),
             ':modes' => json_encode(is_array($studyModes) ? $studyModes : []),
             ':id' => $id,
         ]);
+
+        AuditLogService::record((int) $request->user['id'], 'course.update', 'course', $id, ['title' => $title, 'fee_kes' => $feeKes], $request->ip());
 
         Response::json([
             'success' => true,
@@ -334,6 +370,7 @@ final class AdminController
         $videoUrl = trim((string) $request->input('video_url', '')) ?: null;
         $reading = trim((string) $request->input('reading_markdown', ''));
         $duration = max(5, (int) $request->input('duration_minutes', 25));
+        $isPreview = (bool) $request->input('is_free_preview', false);
 
         if ($title === '') {
             Response::error('Lesson title is required.', 422);
@@ -348,17 +385,18 @@ final class AdminController
         $nextOrder = (int) $orderStmt->fetchColumn();
 
         $stmt = $pdo->prepare(
-            'INSERT INTO lessons (module_id, title, content_type, video_url, reading_markdown, duration_minutes, sort_order)
-             VALUES (:mid, :title, :ctype, :vurl, :notes, :dur, :ord) RETURNING *'
+            'INSERT INTO lessons (module_id, title, content_type, video_url, reading_markdown, duration_minutes, sort_order, is_free_preview)
+             VALUES (:mid, :title, :ctype, :vurl, :notes, :dur, :ord, :prev) RETURNING *'
         );
         $stmt->execute([
             ':mid' => $moduleId,
             ':title' => $title,
             ':ctype' => $contentType,
             ':vurl' => $videoUrl,
-            ':notes' => $reading ?: "## {$title}\n\nStructured lesson notes coming soon.",
+            ':notes' => $reading ?: "## {$title}\n\nStructured lesson notes.",
             ':dur' => $duration,
             ':ord' => $nextOrder,
+            ':prev' => $isPreview ? 'true' : 'false',
         ]);
 
         Response::json([
@@ -386,9 +424,10 @@ final class AdminController
         $videoUrl = trim((string) $request->input('video_url', (string) ($les['video_url'] ?? ''))) ?: null;
         $reading = trim((string) $request->input('reading_markdown', (string) $les['reading_markdown']));
         $duration = max(5, (int) $request->input('duration_minutes', $les['duration_minutes']));
+        $isPreview = $request->input('is_free_preview', $les['is_free_preview']);
 
         $stmt = $pdo->prepare(
-            'UPDATE lessons SET title = :title, content_type = :ctype, video_url = :vurl, reading_markdown = :notes, duration_minutes = :dur WHERE id = :id RETURNING *'
+            'UPDATE lessons SET title = :title, content_type = :ctype, video_url = :vurl, reading_markdown = :notes, duration_minutes = :dur, is_free_preview = :prev WHERE id = :id RETURNING *'
         );
         $stmt->execute([
             ':title' => $title,
@@ -396,6 +435,7 @@ final class AdminController
             ':vurl' => $videoUrl,
             ':notes' => $reading,
             ':dur' => $duration,
+            ':prev' => $isPreview ? 'true' : 'false',
             ':id' => $id,
         ]);
 
@@ -874,5 +914,314 @@ final class AdminController
             Response::error('User not found.', 404);
         }
         Response::json(['success' => true, 'deleted_id' => $id]);
+    }
+
+    // =========================================================================
+    // FILE UPLOADS, REORDERING, CERTIFICATES, SUBMISSIONS, INQUIRIES, EXPORTS, AUDITS & SETTINGS
+    // =========================================================================
+
+    public function uploadFile(Request $request): void
+    {
+        if (empty($_FILES['file'])) {
+            Response::error('No file uploaded. Attach multipart field "file".', 422);
+        }
+        $category = (string) ($request->queryParam('category') ?? $_POST['category'] ?? 'resources');
+        try {
+            $stored = UploadService::store($_FILES['file'], $category);
+            AuditLogService::record((int) $request->user['id'], 'file.upload', 'upload', null, $stored, $request->ip());
+            Response::json(['success' => true, 'file' => $stored], 201);
+        } catch (\Throwable $e) {
+            Response::error($e->getMessage(), 422);
+        }
+    }
+
+    public function reorderModule(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $dir = strtolower((string) $request->input('direction', 'up'));
+        $pdo = Database::connection();
+
+        $cur = $pdo->prepare('SELECT id, course_id, sort_order FROM modules WHERE id = :id LIMIT 1');
+        $cur->execute([':id' => $id]);
+        $mod = $cur->fetch(PDO::FETCH_ASSOC);
+        if (!$mod) {
+            Response::error('Module not found.', 404);
+        }
+
+        $siblings = $pdo->prepare('SELECT id, sort_order FROM modules WHERE course_id = :cid ORDER BY sort_order ASC, id ASC');
+        $siblings->execute([':cid' => (int) $mod['course_id']]);
+        $rows = $siblings->fetchAll(PDO::FETCH_ASSOC);
+        self::swapSortOrder($pdo, 'modules', $rows, $id, $dir);
+
+        Response::json(['success' => true]);
+    }
+
+    public function reorderLesson(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $dir = strtolower((string) $request->input('direction', 'up'));
+        $pdo = Database::connection();
+
+        $cur = $pdo->prepare('SELECT id, module_id, sort_order FROM lessons WHERE id = :id LIMIT 1');
+        $cur->execute([':id' => $id]);
+        $les = $cur->fetch(PDO::FETCH_ASSOC);
+        if (!$les) {
+            Response::error('Lesson not found.', 404);
+        }
+
+        $siblings = $pdo->prepare('SELECT id, sort_order FROM lessons WHERE module_id = :mid ORDER BY sort_order ASC, id ASC');
+        $siblings->execute([':mid' => (int) $les['module_id']]);
+        $rows = $siblings->fetchAll(PDO::FETCH_ASSOC);
+        self::swapSortOrder($pdo, 'lessons', $rows, $id, $dir);
+
+        Response::json(['success' => true]);
+    }
+
+    /**
+     * @param list<array{id: mixed, sort_order: mixed}> $rows
+     */
+    private static function swapSortOrder(PDO $pdo, string $table, array $rows, int $targetId, string $direction): void
+    {
+        $idx = -1;
+        foreach ($rows as $i => $r) {
+            if ((int) $r['id'] === $targetId) {
+                $idx = $i;
+                break;
+            }
+        }
+        $swapIdx = $direction === 'down' ? $idx + 1 : $idx - 1;
+        if ($idx < 0 || $swapIdx < 0 || $swapIdx >= count($rows)) {
+            return;
+        }
+        $tmp = $rows[$idx];
+        $rows[$idx] = $rows[$swapIdx];
+        $rows[$swapIdx] = $tmp;
+
+        $upd = $pdo->prepare("UPDATE {$table} SET sort_order = :ord WHERE id = :id");
+        foreach ($rows as $pos => $r) {
+            $upd->execute([':ord' => $pos + 1, ':id' => (int) $r['id']]);
+        }
+    }
+
+    public function listCertificates(Request $request): void
+    {
+        $pdo = Database::connection();
+        $stmt = $pdo->query(
+            'SELECT cert.*, u.full_name AS student_name, u.email AS student_email,
+                    c.title AS course_title, c.code AS course_code, c.duration_label
+             FROM certificates cert
+             JOIN users u ON u.id = cert.user_id
+             JOIN courses c ON c.id = cert.course_id
+             ORDER BY cert.issued_at DESC'
+        );
+        Response::json(['success' => true, 'certificates' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+    }
+
+    public function issueCertificateManual(Request $request): void
+    {
+        $userId = (int) $request->input('user_id', 0);
+        $courseId = (int) $request->input('course_id', 0);
+        if ($userId <= 0 || $courseId <= 0) {
+            Response::error('user_id and course_id are required.', 422);
+        }
+        try {
+            $cert = (new CertificateService())->issueManual($userId, $courseId);
+            AuditLogService::record((int) $request->user['id'], 'certificate.issue_manual', 'certificate', $cert['id'] ?? null, ['code' => $cert['certificate_code'] ?? ''], $request->ip());
+            Response::json(['success' => true, 'certificate' => $cert], 201);
+        } catch (RuntimeException $e) {
+            Response::error($e->getMessage(), $e->getCode() ?: 400);
+        }
+    }
+
+    public function revokeCertificate(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('DELETE FROM certificates WHERE id = :id RETURNING certificate_code');
+        $stmt->execute([':id' => $id]);
+        $code = $stmt->fetchColumn();
+        if (!$code) {
+            Response::error('Certificate not found.', 404);
+        }
+        AuditLogService::record((int) $request->user['id'], 'certificate.revoke', 'certificate', $id, ['code' => $code], $request->ip());
+        Response::json(['success' => true, 'revoked_code' => $code]);
+    }
+
+    public function listSubmissions(Request $request): void
+    {
+        $pdo = Database::connection();
+        $stmt = $pdo->query(
+            'SELECT ps.*, u.full_name AS student_name, u.email AS student_email,
+                    l.title AS lesson_title, m.title AS module_title, c.title AS course_title, c.code AS course_code
+             FROM project_submissions ps
+             JOIN users u ON u.id = ps.user_id
+             JOIN lessons l ON l.id = ps.lesson_id
+             JOIN modules m ON m.id = l.module_id
+             JOIN courses c ON c.id = m.course_id
+             ORDER BY ps.submitted_at DESC'
+        );
+        Response::json(['success' => true, 'submissions' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+    }
+
+    public function gradeSubmission(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $status = (string) $request->input('status', 'approved');
+        $score = $request->input('grade_score');
+        $feedback = trim((string) $request->input('instructor_feedback', ''));
+
+        if (!in_array($status, ['submitted', 'reviewed', 'approved', 'needs_revision'], true)) {
+            Response::error('Invalid submission status.', 422);
+        }
+
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare(
+            'UPDATE project_submissions
+             SET status = :status, grade_score = :score, instructor_feedback = :fb,
+                 reviewed_by = :rev, reviewed_at = NOW()
+             WHERE id = :id RETURNING *'
+        );
+        $stmt->execute([
+            ':status' => $status,
+            ':score' => $score !== null && $score !== '' ? max(0, min(100, (int) $score)) : null,
+            ':fb' => $feedback ?: null,
+            ':rev' => (int) $request->user['id'],
+            ':id' => $id,
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            Response::error('Submission not found.', 404);
+        }
+
+        AuditLogService::record((int) $request->user['id'], 'submission.grade', 'submission', $id, ['status' => $status, 'score' => $score], $request->ip());
+        Response::json(['success' => true, 'submission' => $row]);
+    }
+
+    public function listInquiries(Request $request): void
+    {
+        $pdo = Database::connection();
+        $stmt = $pdo->query('SELECT * FROM contact_inquiries ORDER BY created_at DESC LIMIT 200');
+        Response::json(['success' => true, 'inquiries' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+    }
+
+    public function updateInquiryStatus(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $status = (string) $request->input('status', 'replied');
+        if (!in_array($status, ['new', 'replied', 'closed'], true)) {
+            Response::error('Invalid inquiry status.', 422);
+        }
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('UPDATE contact_inquiries SET status = :st WHERE id = :id RETURNING *');
+        $stmt->execute([':st' => $status, ':id' => $id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            Response::error('Inquiry not found.', 404);
+        }
+        Response::json(['success' => true, 'inquiry' => $row]);
+    }
+
+    public function deleteInquiry(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('DELETE FROM contact_inquiries WHERE id = :id RETURNING id');
+        $stmt->execute([':id' => $id]);
+        if (!$stmt->fetchColumn()) {
+            Response::error('Inquiry not found.', 404);
+        }
+        Response::json(['success' => true, 'deleted_id' => $id]);
+    }
+
+    public function listAuditLogs(Request $request): void
+    {
+        $pdo = Database::connection();
+        $stmt = $pdo->query(
+            'SELECT a.*, u.full_name AS actor_name, u.email AS actor_email, u.role AS actor_role
+             FROM audit_logs a
+             LEFT JOIN users u ON u.id = a.user_id
+             ORDER BY a.created_at DESC LIMIT 150'
+        );
+        Response::json(['success' => true, 'logs' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+    }
+
+    public function getSettings(Request $request): void
+    {
+        $pdo = Database::connection();
+        $rows = $pdo->query('SELECT setting_key, setting_value FROM site_settings ORDER BY setting_key ASC')->fetchAll(PDO::FETCH_ASSOC);
+        $map = [];
+        foreach ($rows as $r) {
+            $map[$r['setting_key']] = $r['setting_value'];
+        }
+        Response::json(['success' => true, 'settings' => $map]);
+    }
+
+    public function updateSettings(Request $request): void
+    {
+        $settings = $request->input('settings', []);
+        if (!is_array($settings)) {
+            Response::error('Settings payload must be a key-value map.', 422);
+        }
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare(
+            'INSERT INTO site_settings (setting_key, setting_value, updated_at)
+             VALUES (:k, :v, NOW())
+             ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = NOW()'
+        );
+        foreach ($settings as $k => $v) {
+            if (is_string($k) && $k !== '') {
+                $stmt->execute([':k' => substr($k, 0, 80), ':v' => (string) $v]);
+            }
+        }
+        AuditLogService::record((int) $request->user['id'], 'settings.update', 'settings', null, array_keys($settings), $request->ip());
+        Response::json(['success' => true, 'message' => 'Platform settings saved.']);
+    }
+
+    public function exportPaymentsCsv(Request $request): void
+    {
+        $pdo = Database::connection();
+        $rows = $pdo->query(
+            'SELECT t.created_at, u.full_name, u.email, c.code, c.title, t.study_mode, t.phone_number,
+                    t.amount_kes, t.payment_method, t.checkout_request_id, t.mpesa_receipt_number, t.status
+             FROM mpesa_transactions t
+             JOIN users u ON u.id = t.user_id
+             JOIN courses c ON c.id = t.course_id
+             ORDER BY t.created_at DESC'
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $out = fopen('php://temp', 'r+');
+        fputcsv($out, ['Date', 'Student', 'Email', 'Course Code', 'Course Title', 'Study Mode', 'Phone', 'Amount (KES)', 'Channel', 'CheckoutRequestID', 'MpesaReceiptNumber', 'Status']);
+        foreach ($rows as $r) {
+            fputcsv($out, array_values($r));
+        }
+        rewind($out);
+        $csv = (string) stream_get_contents($out);
+        fclose($out);
+
+        Response::csv($csv, 'SkySoft-Academy-Mpesa-Ledger-' . date('Y-m-d') . '.csv');
+    }
+
+    public function exportEnrollmentsCsv(Request $request): void
+    {
+        $pdo = Database::connection();
+        $rows = $pdo->query(
+            'SELECT e.enrolled_at, u.full_name, u.email, u.phone, c.code, c.title, e.study_mode,
+                    e.access_source, e.progress_percent, e.status
+             FROM enrollments e
+             JOIN users u ON u.id = e.user_id
+             JOIN courses c ON c.id = e.course_id
+             ORDER BY e.enrolled_at DESC'
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $out = fopen('php://temp', 'r+');
+        fputcsv($out, ['Enrolled At', 'Student', 'Email', 'Phone', 'Course Code', 'Course Title', 'Study Mode', 'Source', 'Progress %', 'Status']);
+        foreach ($rows as $r) {
+            fputcsv($out, array_values($r));
+        }
+        rewind($out);
+        $csv = (string) stream_get_contents($out);
+        fclose($out);
+
+        Response::csv($csv, 'SkySoft-Academy-Enrollments-' . date('Y-m-d') . '.csv');
     }
 }

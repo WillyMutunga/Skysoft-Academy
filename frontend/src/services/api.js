@@ -1105,6 +1105,121 @@ export const api = {
       return { success: true, deleted_id: id };
     });
   },
+
+  // --- v2: Profile, Password Reset, Reviews, Contact, Submissions, Q&A, Uploads, Reorder, Certs, Audits, Settings, Exports ---
+  updateProfile(payload) {
+    return request('/auth/profile', { method: 'PUT', body: JSON.stringify(payload) });
+  },
+  changePassword(payload) {
+    return request('/auth/change-password', { method: 'POST', body: JSON.stringify(payload) });
+  },
+  forgotPassword(email) {
+    return request('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) });
+  },
+  resetPassword(token, password) {
+    return request('/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) });
+  },
+  submitReview(courseId, payload) {
+    return request(`/courses/${courseId}/reviews`, { method: 'POST', body: JSON.stringify(payload) });
+  },
+  submitContact(payload) {
+    return request('/contact', { method: 'POST', body: JSON.stringify(payload) });
+  },
+  getPublicSettings() {
+    return request('/settings/public', { method: 'GET' }, async () => ({
+      success: true,
+      settings: {
+        academy_name: 'SkySoft Academy — School of Technology & Innovation',
+        support_phone: '+254 700 123 456',
+        whatsapp_number: '254700123456',
+        support_email: 'admissions@skysoftsystems.co.ke',
+        website_url: 'https://skysoftacademy.skysoftsystems.co.ke',
+        campus_address: 'SkySoft Innovation Hub, Westlands, Nairobi, Kenya',
+        paybill_number: '522533',
+      },
+    }));
+  },
+  async submitProject(lessonId, { submission_url, notes, file }) {
+    const token = getAuthToken();
+    const form = new FormData();
+    if (submission_url) form.append('submission_url', submission_url);
+    if (notes) form.append('notes', notes);
+    if (file) form.append('file', file);
+    const res = await fetch(`${API_BASE_URL}/student/lessons/${lessonId}/submit`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Submission failed.');
+    return data;
+  },
+  getLessonComments(lessonId) {
+    return request(`/student/lessons/${lessonId}/comments`, { method: 'GET' }, async () => ({ success: true, comments: [] }));
+  },
+  postLessonComment(lessonId, body, parent_id = null) {
+    return request(`/student/lessons/${lessonId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ body, parent_id }),
+    });
+  },
+  async uploadAdminFile(file, category = 'resources') {
+    const token = getAuthToken();
+    const form = new FormData();
+    form.append('file', file);
+    form.append('category', category);
+    const res = await fetch(`${API_BASE_URL}/admin/upload?category=${encodeURIComponent(category)}`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'File upload failed.');
+    return data;
+  },
+  reorderModule(id, direction) {
+    return request(`/admin/modules/${id}/reorder`, { method: 'POST', body: JSON.stringify({ direction }) });
+  },
+  reorderLesson(id, direction) {
+    return request(`/admin/lessons/${id}/reorder`, { method: 'POST', body: JSON.stringify({ direction }) });
+  },
+  getAdminCertificates() {
+    return request('/admin/certificates', { method: 'GET' }, async () => ({ success: true, certificates: loadLocalState().certificates }));
+  },
+  issueCertificateManual(user_id, course_id) {
+    return request('/admin/certificates/issue', { method: 'POST', body: JSON.stringify({ user_id, course_id }) });
+  },
+  revokeCertificate(id) {
+    return request(`/admin/certificates/${id}`, { method: 'DELETE' });
+  },
+  getAdminSubmissions() {
+    return request('/admin/submissions', { method: 'GET' }, async () => ({ success: true, submissions: [] }));
+  },
+  gradeSubmission(id, payload) {
+    return request(`/admin/submissions/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+  },
+  getAdminInquiries() {
+    return request('/admin/inquiries', { method: 'GET' }, async () => ({ success: true, inquiries: [] }));
+  },
+  updateInquiryStatus(id, status) {
+    return request(`/admin/inquiries/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+  },
+  deleteInquiry(id) {
+    return request(`/admin/inquiries/${id}`, { method: 'DELETE' });
+  },
+  getAdminAuditLogs() {
+    return request('/admin/audit-logs', { method: 'GET' }, async () => ({ success: true, logs: [] }));
+  },
+  getAdminSettings() {
+    return request('/admin/settings', { method: 'GET' }, async () => ({ success: true, settings: {} }));
+  },
+  updateAdminSettings(settings) {
+    return request('/admin/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
+  },
+  getExportUrl(type) {
+    const token = getAuthToken();
+    return `${API_BASE_URL}/admin/export/${type}?token=${encodeURIComponent(token)}`;
+  },
 };
 
 async function ensureLocalCertificate(state, user, course) {

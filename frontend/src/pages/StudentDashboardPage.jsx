@@ -1,25 +1,63 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertCircle,
   Award,
   BookOpen,
   CheckCircle2,
   Download,
   ExternalLink,
+  KeyRound,
   PlayCircle,
   Receipt,
   ShieldCheck,
   Star,
+  User,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { downloadCertificatePdf, downloadMpesaReceiptPdf } from '../services/pdfGenerator';
 
 export default function StudentDashboardPage() {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const [data, setData] = useState({ enrollments: [], receipts: [], certificates: [] });
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('courses'); // 'courses' | 'certificates' | 'receipts'
+  const [activeTab, setActiveTab] = useState('courses'); // 'courses' | 'certificates' | 'receipts' | 'profile'
+
+  // Profile & Change Password states
+  const [profileForm, setProfileForm] = useState({
+    full_name: user?.full_name || '',
+    phone: user?.phone || '',
+  });
+  const [pwForm, setPwForm] = useState({ current_password: '', new_password: '' });
+  const [profileMsg, setProfileMsg] = useState('');
+  const [profileErr, setProfileErr] = useState('');
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setProfileMsg('');
+    setProfileErr('');
+    try {
+      const res = await api.updateProfile(profileForm);
+      if (res.user) updateUser(res.user);
+      setProfileMsg(res.message || 'Profile updated successfully.');
+    } catch (err) {
+      setProfileErr(err.message);
+    }
+  };
+
+  const handleSavePassword = async (e) => {
+    e.preventDefault();
+    setProfileMsg('');
+    setProfileErr('');
+    try {
+      const res = await api.changePassword(pwForm);
+      setPwForm({ current_password: '', new_password: '' });
+      setProfileMsg(res.message || 'Password updated successfully.');
+    } catch (err) {
+      setProfileErr(err.message);
+    }
+  };
 
   useEffect(() => {
     api
@@ -95,6 +133,7 @@ export default function StudentDashboardPage() {
             { id: 'courses', label: `My Enrolled Courses (${data.enrollments.length})`, icon: BookOpen },
             { id: 'certificates', label: `Certificates (${data.certificates.length})`, icon: Award },
             { id: 'receipts', label: `M-Pesa Receipts (${data.receipts.length})`, icon: Receipt },
+            { id: 'profile', label: 'Profile & Security', icon: User },
           ].map((t) => (
             <button
               key={t.id}
@@ -392,6 +431,102 @@ export default function StudentDashboardPage() {
                       )}
                     </tbody>
                   </table>
+                </div>
+              </div>
+            )}
+            {/* TAB 4: PROFILE & SECURITY */}
+            {activeTab === 'profile' && (
+              <div className="mt-6 space-y-6">
+                {profileMsg && (
+                  <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-bold text-emerald-800">
+                    <CheckCircle2 className="h-4 w-4" /> {profileMsg}
+                  </div>
+                )}
+                {profileErr && (
+                  <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm font-bold text-[#C62828]">
+                    <AlertCircle className="h-4 w-4" /> {profileErr}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                  <form
+                    onSubmit={handleSaveProfile}
+                    className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-card"
+                  >
+                    <h3 className="flex items-center gap-2 font-display text-base font-extrabold uppercase text-[#0B1F51]">
+                      <User className="h-4 w-4 text-[#0033CC]" /> Personal Details
+                    </h3>
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-[#0B1F51]">Full Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={profileForm.full_name}
+                        onChange={(e) => setProfileForm({ ...profileForm, full_name: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-[#0B1F51]">Email (read-only)</label>
+                      <input
+                        type="email"
+                        disabled
+                        value={user?.email || ''}
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-[#0B1F51]">
+                        M-Pesa Phone Number
+                      </label>
+                      <input
+                        type="tel"
+                        value={profileForm.phone}
+                        onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                        placeholder="0712 345 678"
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <button type="submit" className="btn-royal text-xs font-extrabold uppercase">
+                      Save Profile Changes
+                    </button>
+                  </form>
+
+                  <form
+                    onSubmit={handleSavePassword}
+                    className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-card"
+                  >
+                    <h3 className="flex items-center gap-2 font-display text-base font-extrabold uppercase text-[#0B1F51]">
+                      <KeyRound className="h-4 w-4 text-[#D32F2F]" /> Change Password
+                    </h3>
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-[#0B1F51]">
+                        Current Password
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={pwForm.current_password}
+                        onChange={(e) => setPwForm({ ...pwForm, current_password: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-[#0B1F51]">
+                        New Password (min 8 characters)
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        value={pwForm.new_password}
+                        onChange={(e) => setPwForm({ ...pwForm, new_password: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <button type="submit" className="btn-crimson text-xs font-extrabold uppercase">
+                      Update Password
+                    </button>
+                  </form>
                 </div>
               </div>
             )}

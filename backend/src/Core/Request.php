@@ -72,4 +72,13 @@ final class Request
     {
         return $this->query[$key] ?? $default;
     }
+
+    public function ip(): string
+    {
+        $forwarded = $this->headers['x-forwarded-for'] ?? '';
+        if ($forwarded !== '') {
+            return trim(explode(',', $forwarded)[0]);
+        }
+        return (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    }
 }

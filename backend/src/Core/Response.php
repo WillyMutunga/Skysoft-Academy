@@ -42,4 +42,14 @@ final class Response
         echo $binary;
         exit;
     }
+
+    public static function csv(string $csvContent, string $filename): never
+    {
+        http_response_code(200);
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . preg_replace('/[^A-Za-z0-9._-]/', '_', $filename) . '"');
+        header('Cache-Control: private, max-age=0, must-revalidate');
+        echo "\xEF\xBB\xBF" . $csvContent; // UTF-8 BOM for clean Excel opening
+        exit;
+    }
 }

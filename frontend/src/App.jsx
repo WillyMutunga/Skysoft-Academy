@@ -13,6 +13,8 @@ import StudentDashboardPage from './pages/StudentDashboardPage';
 import CoursePlayerPage from './pages/CoursePlayerPage';
 import VerifyCertificatePage from './pages/VerifyCertificatePage';
 import AdminPortalPage from './pages/AdminPortalPage';
+import ContactPage from './pages/ContactPage';
+import LegalPage from './pages/LegalPage';
 
 function AppShell() {
   const location = useLocation();
@@ -23,11 +25,21 @@ function AppShell() {
       {!isAdminRoute && <Navbar />}
       <main className="flex-1">
         <Routes>
-          {/* Public Storefront & Catalog */}
+          {/* Public Storefront, Catalog, Contact & Compliance Pages */}
           <Route path="/" element={<HomePage />} />
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/courses/:slug" element={<CourseDetailPage />} />
-          <Route path="/login" element={<AuthPage />} />
+          <Route path="/contact" element={<ContactPage />} />
+          <Route path="/privacy-policy" element={<LegalPage type="privacy" />} />
+          <Route path="/terms" element={<LegalPage type="terms" />} />
+          <Route path="/refund-policy" element={<LegalPage type="refund" />} />
+
+          {/* Auth & Password Reset */}
+          <Route path="/login" element={<AuthPage initialMode="login" />} />
+          <Route path="/forgot-password" element={<AuthPage initialMode="forgot" />} />
+          <Route path="/reset-password" element={<AuthPage initialMode="reset" />} />
+
+          {/* Public Certificate Verification */}
           <Route path="/verify/:certificateCode" element={<VerifyCertificatePage />} />
           <Route path="/verify" element={<Navigate to="/verify/SSA-2026-FSWD01" replace />} />
 

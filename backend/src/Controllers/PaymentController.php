@@ -11,11 +11,14 @@ use SkySoft\Config\Database;
 use SkySoft\Core\Request;
 use SkySoft\Core\Response;
 use SkySoft\Services\MpesaService;
+use SkySoft\Services\RateLimitService;
 
 final class PaymentController
 {
     public function initiateStkPush(Request $request): void
     {
+        RateLimitService::enforce('mpesa:stk:' . $request->user['id'] . ':' . $request->ip(), 10, 300);
+
         $courseId = (int) $request->input('course_id', 0);
         $phone = (string) $request->input('phone', '');
         $studyMode = trim((string) $request->input('study_mode', 'Evening (Online)'));

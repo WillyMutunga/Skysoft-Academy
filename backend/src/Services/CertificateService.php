@@ -177,6 +177,100 @@ final class CertificateService
         $updEnroll->execute([':uid' => $userId, ':cid' => $courseId]);
 
         $existingStmt->execute([':uid' => $userId, ':cid' => $courseId]);
+        $issued = $existingStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        // Notify graduate via email / SMS
+        try {
+            $uStmt = $this->pdo->prepare('SELECT email, phone FROM users WHERE id = :id LIMIT 1');
+            $uStmt->execute([':id' => $userId]);
+            $uRow = $uStmt->fetch(PDO::FETCH_ASSOC);
+            if ($uRow) {
+                $verifyUrl = rtrim((string) Env::get('FRONTEND_URL', 'https://skysoftacademy.skysoftsystems.co.ke'), '/') . '/verify/' . $certCode;
+                NotificationService::sendEmail(
+                    (string) $uRow['email'],
+                    "Certificate of Competence Issued — {$info['title']}",
+                    'Congratulations on Your Graduation!',
+                    "<p>Dear <strong>{$info['full_name']}</strong>,</p>
+                     <p>Your official SkySoft Academy Certificate of Competence for <strong>{$info['title']}</strong> has been issued.</p>
+                     <p><strong>Certificate Code:</strong> {$certCode}<br/><strong>Verify Online:</strong> <a href=\"{$verifyUrl}\">{$verifyUrl}</a></p>"
+                );
+                NotificationService::sendSms(
+                    $uRow['phone'] ?? null,
+                    "SkySoft Academy: Congrats {$info['full_name']}! Your certificate {$certCode} for {$info['title']} is ready: {$verifyUrl}"
+                );
+            }
+        } catch (\Throwable) {
+            // Non-blocking notification
+        }
+
+        return $issued;
+    }
+
+    /**
+     * Admin manual issuance (bypasses lesson/quiz lock for special accreditation or physical cohort graduation).
+     *
+     * @return array<string, mixed>
+     */
+    public function issueManual(int $userId, int $courseId): array
+    {
+        $existingStmt = $this->pdo->prepare(
+            'SELECT c.*, u.full_name AS student_name, cr.title AS course_title, cr.code AS course_code, cr.duration_label
+             FROM certificates c
+             JOIN users u ON u.id = c.user_id
+             JOIN courses cr ON cr.id = c.course_id
+             WHERE c.user_id = :uid AND c.course_id = :cid LIMIT 1'
+        );
+        $existingStmt->execute([':uid' => $userId, ':cid' => $courseId]);
+        $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+        if ($existing) {
+            return $existing;
+        }
+
+        $infoStmt = $this->pdo->prepare(
+            'SELECT u.full_name, u.email, cr.title, cr.code, cr.duration_label
+             FROM users u JOIN courses cr ON cr.id = :cid WHERE u.id = :uid'
+        );
+        $infoStmt->execute([':uid' => $userId, ':cid' => $courseId]);
+        $info = $infoStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$info) {
+            throw new RuntimeException('Student or course not found.', 404);
+        }
+
+        $codePrefix = strtoupper(preg_replace('/[^A-Z0-9]/', '', (string) $info['code']) ?: 'TECH');
+        $shortPrefix = substr(str_replace('SSA', '', $codePrefix), 0, 4) ?: 'CERT';
+        $certCode = sprintf('SSA-%s-%s%s', date('Y'), $shortPrefix, strtoupper(substr(bin2hex(random_bytes(3)), 0, 4)));
+        $issuedIso = gmdate('c');
+        $salt = (string) Env::get('CERTIFICATE_HASH_SALT', 'skysoft-academy-default-salt');
+        $hash = hash('sha256', implode('|', [$certCode, $userId, $courseId, $issuedIso, $salt]));
+
+        $metadata = [
+            'student_name' => $info['full_name'],
+            'course_title' => $info['title'],
+            'course_code' => $info['code'],
+            'duration' => $info['duration_label'],
+            'issued_by' => 'Registrar Manual Accreditation',
+            'issuer' => 'SkySoft Academy — School of Technology & Innovation',
+            'powered_by' => 'SkySoft Systems',
+        ];
+
+        $ins = $this->pdo->prepare(
+            'INSERT INTO certificates (user_id, course_id, certificate_code, verification_hash, metadata)
+             VALUES (:uid, :cid, :code, :hash, :meta)'
+        );
+        $ins->execute([
+            ':uid' => $userId,
+            ':cid' => $courseId,
+            ':code' => $certCode,
+            ':hash' => $hash,
+            ':meta' => json_encode($metadata),
+        ]);
+
+        $this->pdo->prepare(
+            "UPDATE enrollments SET status = 'completed', progress_percent = 100, completed_at = COALESCE(completed_at, NOW())
+             WHERE user_id = :uid AND course_id = :cid"
+        )->execute([':uid' => $userId, ':cid' => $courseId]);
+
+        $existingStmt->execute([':uid' => $userId, ':cid' => $courseId]);
         return $existingStmt->fetch(PDO::FETCH_ASSOC) ?: [];
     }
 
@@ -233,6 +327,9 @@ final class CertificateService
         $frontendUrl = rtrim((string) Env::get('FRONTEND_URL', 'https://skysoftacademy.ac.ke'), '/');
         $verifyUrl = self::pdfSafeText($frontendUrl . '/verify/' . $certCode);
 
+        // Locate untouched logo.jpg for authentic JPEG XObject embedding
+        $logoInfo = self::loadLogoJpeg();
+
         // Landscape A4: 842 x 595 points
         $stream = "";
         // Pure white canvas
@@ -250,9 +347,17 @@ final class CertificateService
         // Bottom Deep Navy Verification Footer Strip (#0B1F51 -> 0.04, 0.12, 0.32)
         $stream .= "0.04 0.12 0.32 rg 36 36 770 54 re f\n";
 
+        // Embed untouched square SkySoft Academy logo on crisp white badge
+        $titleX = 62;
+        if ($logoInfo !== null) {
+            $stream .= "1 1 1 rg 48 471 78 78 re f\n";
+            $stream .= "q 74 0 0 74 50 473 cm /Im1 Do Q\n";
+            $titleX = 140;
+        }
+
         // Institutional Header Text
-        $stream .= "BT /F2 24 Tf 1 1 1 rg 62 518 Td (SKYSOFT ACADEMY) Tj ET\n";
-        $stream .= "BT /F1 11 Tf 0.98 0.80 0.08 rg 62 496 Td (SCHOOL OF TECHNOLOGY & INNOVATION  |  POWERED BY SKYSOFT SYSTEMS) Tj ET\n";
+        $stream .= "BT /F2 24 Tf 1 1 1 rg {$titleX} 518 Td (SKYSOFT ACADEMY) Tj ET\n";
+        $stream .= "BT /F1 10.5 Tf 0.98 0.80 0.08 rg {$titleX} 496 Td (SCHOOL OF TECHNOLOGY & INNOVATION  |  POWERED BY SKYSOFT SYSTEMS) Tj ET\n";
         $stream .= "BT /F2 10 Tf 1 1 1 rg 662 518 Td (OFFICIAL SEAL) Tj ET\n";
         $stream .= "BT /F1 9 Tf 0.98 0.80 0.08 rg 655 500 Td (VERIFIED CREDENTIAL) Tj ET\n";
         $stream .= "BT /F2 9 Tf 1 1 1 rg 658 482 Td ({$certCode}) Tj ET\n";
@@ -293,7 +398,31 @@ final class CertificateService
         $stream .= "BT /F1 8 Tf 1 1 1 rg 52 56 Td (SHA-256 Hash: {$hash}) Tj ET\n";
         $stream .= "BT /F1 8 Tf 0.85 0.90 1 rg 52 44 Td (Verify Online: {$verifyUrl}) Tj ET\n";
 
-        return self::buildPdfDocument($stream);
+        return self::buildPdfDocument($stream, $logoInfo);
+    }
+
+    /**
+     * @return array{data: string, width: int, height: int}|null
+     */
+    private static function loadLogoJpeg(): ?array
+    {
+        $docRoot = rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/\\');
+        $candidates = array_filter([
+            $docRoot !== '' ? $docRoot . '/logo.jpg' : null,
+            dirname(__DIR__, 3) . '/logo.jpg',
+            dirname(__DIR__, 3) . '/frontend/public/logo.jpg',
+            dirname(__DIR__, 2) . '/public/logo.jpg',
+        ]);
+        foreach ($candidates as $path) {
+            if (is_file($path) && is_readable($path)) {
+                $size = @getimagesize($path);
+                $bytes = @file_get_contents($path);
+                if ($size && $bytes !== false && ((int) ($size[2] ?? 0)) === 2) {
+                    return ['data' => $bytes, 'width' => (int) $size[0], 'height' => (int) $size[1]];
+                }
+            }
+        }
+        return null;
     }
 
     private static function pdfSafeText(string $text): string
@@ -303,15 +432,24 @@ final class CertificateService
         return str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $clean);
     }
 
-    private static function buildPdfDocument(string $contentStream): string
+    /**
+     * @param array{data: string, width: int, height: int}|null $logoInfo
+     */
+    private static function buildPdfDocument(string $contentStream, ?array $logoInfo = null): string
     {
         $objects = [];
         $objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
         $objects[2] = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>";
-        $objects[3] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>";
+        $xObjRes = $logoInfo !== null ? ' /XObject << /Im1 7 0 R >>' : '';
+        $objects[3] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R /F2 5 0 R >>{$xObjRes} >> /Contents 6 0 R >>";
         $objects[4] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
         $objects[5] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>";
         $objects[6] = "<< /Length " . strlen($contentStream) . " >>\nstream\n" . $contentStream . "endstream";
+
+        if ($logoInfo !== null) {
+            $len = strlen($logoInfo['data']);
+            $objects[7] = "<< /Type /XObject /Subtype /Image /Width {$logoInfo['width']} /Height {$logoInfo['height']} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {$len} >>\nstream\n" . $logoInfo['data'] . "\nendstream";
+        }
 
         $pdf = "%PDF-1.4\n";
         $offsets = [0];

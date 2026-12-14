@@ -10,6 +10,7 @@ use SkySoft\Config\Database;
 use SkySoft\Core\Request;
 use SkySoft\Core\Response;
 use SkySoft\Services\CertificateService;
+use SkySoft\Services\UploadService;
 
 final class StudentController
 {
@@ -176,7 +177,7 @@ final class StudentController
             $qByModule[(int) $q['module_id']][] = $q;
         }
 
-        // Load best quiz attempts per module
+        // Load best quiz attempts & attempt history per module
         $attStmt = $pdo->prepare(
             'SELECT module_id, MAX(score_percent) AS best_score, BOOL_OR(passed) AS passed, COUNT(*) AS attempts_count
              FROM quiz_attempts
@@ -194,11 +195,45 @@ final class StudentController
             ];
         }
 
+        $histStmt = $pdo->prepare(
+            'SELECT id, module_id, score_percent, correct_count, total_questions, passed, attempted_at
+             FROM quiz_attempts
+             WHERE user_id = :uid AND module_id IN (SELECT id FROM modules WHERE course_id = :cid)
+             ORDER BY attempted_at DESC LIMIT 50'
+        );
+        $histStmt->execute([':uid' => $uid, ':cid' => $cid]);
+        $histByModule = [];
+        foreach ($histStmt->fetchAll(PDO::FETCH_ASSOC) as $h) {
+            $histByModule[(int) $h['module_id']][] = $h;
+        }
+
+        // Load student's project submissions for this course
+        $subByLesson = [];
+        try {
+            $subStmt = $pdo->prepare(
+                'SELECT ps.* FROM project_submissions ps
+                 JOIN lessons l ON l.id = ps.lesson_id
+                 JOIN modules m ON m.id = l.module_id
+                 WHERE ps.user_id = :uid AND m.course_id = :cid'
+            );
+            $subStmt->execute([':uid' => $uid, ':cid' => $cid]);
+            foreach ($subStmt->fetchAll(PDO::FETCH_ASSOC) as $sub) {
+                $subByLesson[(int) $sub['lesson_id']] = $sub;
+            }
+        } catch (\Throwable) {
+            // table may not exist pre-migration
+        }
+
         foreach ($modules as &$mod) {
             $mid = (int) $mod['id'];
-            $mod['lessons'] = $lessonsByModule[$mid] ?? [];
+            $modLessons = $lessonsByModule[$mid] ?? [];
+            foreach ($modLessons as &$ml) {
+                $ml['submission'] = $subByLesson[(int) $ml['id']] ?? null;
+            }
+            $mod['lessons'] = $modLessons;
             $mod['quiz_questions'] = $qByModule[$mid] ?? [];
             $mod['quiz_summary'] = $attByModule[$mid] ?? ['best_score' => 0, 'passed' => false, 'attempts_count' => 0];
+            $mod['quiz_history'] = $histByModule[$mid] ?? [];
         }
 
         $certService = new CertificateService();
@@ -389,5 +424,106 @@ final class StudentController
             $code = $e->getCode() >= 400 && $e->getCode() < 600 ? $e->getCode() : 422;
             Response::error($e->getMessage(), $code);
         }
+    }
+
+    public function submitProject(Request $request): void
+    {
+        $lessonId = (int) ($request->params['lessonId'] ?? 0);
+        $uid = (int) $request->user['id'];
+        $submissionUrl = trim((string) $request->input('submission_url', ''));
+        $notes = trim((string) $request->input('notes', ''));
+        $fileUrl = trim((string) $request->input('file_url', ''));
+
+        if (!empty($_FILES['file'])) {
+            try {
+                $stored = UploadService::store($_FILES['file'], 'submissions');
+                $fileUrl = $stored['file_url'];
+            } catch (\Throwable $e) {
+                Response::error($e->getMessage(), 422);
+            }
+        }
+
+        if ($submissionUrl === '' && $fileUrl === '') {
+            Response::error('Provide a GitHub/project URL or upload a project file.', 422);
+        }
+
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare(
+            "INSERT INTO project_submissions (user_id, lesson_id, submission_url, file_url, notes, status, submitted_at)
+             VALUES (:uid, :lid, :url, :furl, :notes, 'submitted', NOW())
+             ON CONFLICT (user_id, lesson_id)
+             DO UPDATE SET submission_url = EXCLUDED.submission_url,
+                           file_url = COALESCE(NULLIF(EXCLUDED.file_url, ''), project_submissions.file_url),
+                           notes = EXCLUDED.notes,
+                           status = 'submitted',
+                           submitted_at = NOW()
+             RETURNING *"
+        );
+        $stmt->execute([
+            ':uid' => $uid,
+            ':lid' => $lessonId,
+            ':url' => $submissionUrl ?: null,
+            ':furl' => $fileUrl ?: null,
+            ':notes' => $notes ?: null,
+        ]);
+
+        Response::json([
+            'success' => true,
+            'message' => 'Project submitted for instructor review!',
+            'submission' => $stmt->fetch(PDO::FETCH_ASSOC),
+        ], 201);
+    }
+
+    public function listComments(Request $request): void
+    {
+        $lessonId = (int) ($request->params['lessonId'] ?? 0);
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare(
+            'SELECT lc.id, lc.lesson_id, lc.parent_id, lc.body, lc.created_at,
+                    u.full_name AS author_name, u.role AS author_role
+             FROM lesson_comments lc
+             JOIN users u ON u.id = lc.user_id
+             WHERE lc.lesson_id = :lid
+             ORDER BY lc.created_at ASC LIMIT 100'
+        );
+        $stmt->execute([':lid' => $lessonId]);
+
+        Response::json([
+            'success' => true,
+            'comments' => $stmt->fetchAll(PDO::FETCH_ASSOC),
+        ]);
+    }
+
+    public function postComment(Request $request): void
+    {
+        $lessonId = (int) ($request->params['lessonId'] ?? 0);
+        $uid = (int) $request->user['id'];
+        $body = trim((string) $request->input('body', ''));
+        $parentId = $request->input('parent_id');
+
+        if (strlen($body) < 2) {
+            Response::error('Please write a question or comment.', 422);
+        }
+
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare(
+            'INSERT INTO lesson_comments (lesson_id, user_id, parent_id, body)
+             VALUES (:lid, :uid, :pid, :body)
+             RETURNING id, lesson_id, parent_id, body, created_at'
+        );
+        $stmt->execute([
+            ':lid' => $lessonId,
+            ':uid' => $uid,
+            ':pid' => $parentId ? (int) $parentId : null,
+            ':body' => $body,
+        ]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        $row['author_name'] = $request->user['full_name'];
+        $row['author_role'] = $request->user['role'];
+
+        Response::json([
+            'success' => true,
+            'comment' => $row,
+        ], 201);
     }
 }

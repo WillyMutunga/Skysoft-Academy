@@ -4,11 +4,13 @@ backend/.env
 frontend/.env
 *.env.local
 
-# Dependencies & Build Artifacts
+# Dependencies, Uploads & Build Artifacts
 node_modules/
 frontend/node_modules/
 frontend/dist/
 backend/vendor/
+backend/public/uploads/
+uploads/
 
 # Logs & OS Files
 *.log

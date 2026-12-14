@@ -5,6 +5,17 @@ import { Award, BookOpen, CheckCircle2, Clock, ArrowRight } from 'lucide-react';
 export default function CourseCard({ course }) {
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card transition-all duration-200 hover:-translate-y-1 hover:border-[#0033CC]/40 hover:shadow-lg">
+      {/* Optional Uploaded Course Cover Thumbnail */}
+      {course.thumbnail_url && (
+        <div className="h-44 w-full overflow-hidden border-b border-slate-100 bg-slate-100">
+          <img
+            src={course.thumbnail_url}
+            alt={course.title}
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        </div>
+      )}
+
       {/* Top Royal Blue Institutional Accent Bar */}
       <div className="relative bg-gradient-to-r from-[#0033CC] to-[#0A369D] px-5 py-4 text-white">
         <div className="flex items-center justify-between gap-2">

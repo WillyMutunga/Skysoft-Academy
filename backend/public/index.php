@@ -79,16 +79,23 @@ $router->get('/api/health', static function (): void {
     ]);
 });
 
-// --- Authentication ---
+// --- Authentication & Profile ---
 $auth = new AuthController();
 $router->post('/api/auth/register', [$auth, 'register']);
 $router->post('/api/auth/login', [$auth, 'login']);
+$router->post('/api/auth/forgot-password', [$auth, 'forgotPassword']);
+$router->post('/api/auth/reset-password', [$auth, 'resetPassword']);
 $router->get('/api/auth/me', [$auth, 'me'], []);
+$router->put('/api/auth/profile', [$auth, 'updateProfile'], []);
+$router->post('/api/auth/change-password', [$auth, 'changePassword'], []);
 
-// --- Public Storefront & Catalog ---
+// --- Public Storefront, Catalog, Reviews, Contact & Settings ---
 $courses = new CourseController();
 $router->get('/api/courses', [$courses, 'index']);
 $router->get('/api/courses/{slug}', [$courses, 'show']);
+$router->post('/api/courses/{courseId}/reviews', [$courses, 'submitReview'], []);
+$router->post('/api/contact', [$courses, 'submitContact']);
+$router->get('/api/settings/public', [$courses, 'publicSettings']);
 
 // --- Safaricom Daraja M-Pesa Payments ---
 $payments = new PaymentController();
@@ -98,11 +105,14 @@ $router->post('/api/payments/mpesa/callback', [$payments, 'callback']);
 $router->post('/api/payments/mpesa/manual-paybill', [$payments, 'submitManualPaybill'], []);
 $router->get('/api/payments/my-receipts', [$payments, 'myReceipts'], []);
 
-// --- Student Portal & Course Player ---
+// --- Student Portal, Course Player, Submissions & Lesson Q&A ---
 $student = new StudentController();
 $router->get('/api/student/dashboard', [$student, 'dashboard'], []);
 $router->get('/api/student/learn/{courseSlug}', [$student, 'learnCourse'], []);
 $router->post('/api/student/lessons/{lessonId}/complete', [$student, 'completeLesson'], []);
+$router->post('/api/student/lessons/{lessonId}/submit', [$student, 'submitProject'], []);
+$router->get('/api/student/lessons/{lessonId}/comments', [$student, 'listComments'], []);
+$router->post('/api/student/lessons/{lessonId}/comments', [$student, 'postComment'], []);
 $router->post('/api/student/modules/{moduleId}/quiz', [$student, 'submitQuiz'], []);
 $router->post('/api/student/courses/{courseId}/certificate', [$student, 'claimCertificate'], []);
 
@@ -114,6 +124,7 @@ $router->get('/api/certificates/{certificateCode}/pdf', [$certs, 'downloadPdf'])
 // --- Admin & Instructor Portal (RBAC Enforced) ---
 $admin = new AdminController();
 $router->get('/api/admin/overview', [$admin, 'overview'], ['admin', 'instructor']);
+$router->post('/api/admin/upload', [$admin, 'uploadFile'], ['admin', 'instructor']);
 $router->get('/api/admin/courses', [$admin, 'listCourses'], ['admin', 'instructor']);
 $router->post('/api/admin/courses', [$admin, 'createCourse'], ['admin', 'instructor']);
 $router->put('/api/admin/courses/{id}', [$admin, 'updateCourse'], ['admin', 'instructor']);
@@ -123,10 +134,12 @@ $router->patch('/api/admin/courses/{id}/publish', [$admin, 'togglePublish'], ['a
 $router->post('/api/admin/courses/{courseId}/modules', [$admin, 'createModule'], ['admin', 'instructor']);
 $router->put('/api/admin/modules/{id}', [$admin, 'updateModule'], ['admin', 'instructor']);
 $router->delete('/api/admin/modules/{id}', [$admin, 'deleteModule'], ['admin', 'instructor']);
+$router->post('/api/admin/modules/{id}/reorder', [$admin, 'reorderModule'], ['admin', 'instructor']);
 
 $router->post('/api/admin/modules/{moduleId}/lessons', [$admin, 'createLesson'], ['admin', 'instructor']);
 $router->put('/api/admin/lessons/{id}', [$admin, 'updateLesson'], ['admin', 'instructor']);
 $router->delete('/api/admin/lessons/{id}', [$admin, 'deleteLesson'], ['admin', 'instructor']);
+$router->post('/api/admin/lessons/{id}/reorder', [$admin, 'reorderLesson'], ['admin', 'instructor']);
 
 $router->post('/api/admin/lessons/{lessonId}/resources', [$admin, 'createResource'], ['admin', 'instructor']);
 $router->delete('/api/admin/resources/{id}', [$admin, 'deleteResource'], ['admin', 'instructor']);
@@ -135,7 +148,7 @@ $router->post('/api/admin/modules/{moduleId}/questions', [$admin, 'createQuestio
 $router->put('/api/admin/questions/{id}', [$admin, 'updateQuestion'], ['admin', 'instructor']);
 $router->delete('/api/admin/questions/{id}', [$admin, 'deleteQuestion'], ['admin', 'instructor']);
 
-// Finance, Enrollments & User Management (Admin)
+// Finance, Enrollments, Certificates, Submissions, Inquiries, Exports, Audits & Settings
 $router->get('/api/admin/payments', [$admin, 'paymentLedger'], ['admin']);
 $router->post('/api/admin/payments/{id}/confirm', [$admin, 'confirmPayment'], ['admin']);
 $router->post('/api/admin/payments/{id}/reject', [$admin, 'rejectPayment'], ['admin']);
@@ -150,5 +163,23 @@ $router->get('/api/admin/users', [$admin, 'listUsers'], ['admin']);
 $router->post('/api/admin/users', [$admin, 'createUser'], ['admin']);
 $router->put('/api/admin/users/{id}', [$admin, 'updateUser'], ['admin']);
 $router->delete('/api/admin/users/{id}', [$admin, 'deleteUser'], ['admin']);
+
+$router->get('/api/admin/certificates', [$admin, 'listCertificates'], ['admin', 'instructor']);
+$router->post('/api/admin/certificates/issue', [$admin, 'issueCertificateManual'], ['admin']);
+$router->delete('/api/admin/certificates/{id}', [$admin, 'revokeCertificate'], ['admin']);
+
+$router->get('/api/admin/submissions', [$admin, 'listSubmissions'], ['admin', 'instructor']);
+$router->put('/api/admin/submissions/{id}', [$admin, 'gradeSubmission'], ['admin', 'instructor']);
+
+$router->get('/api/admin/inquiries', [$admin, 'listInquiries'], ['admin']);
+$router->patch('/api/admin/inquiries/{id}', [$admin, 'updateInquiryStatus'], ['admin']);
+$router->delete('/api/admin/inquiries/{id}', [$admin, 'deleteInquiry'], ['admin']);
+
+$router->get('/api/admin/audit-logs', [$admin, 'listAuditLogs'], ['admin']);
+$router->get('/api/admin/settings', [$admin, 'getSettings'], ['admin']);
+$router->put('/api/admin/settings', [$admin, 'updateSettings'], ['admin']);
+
+$router->get('/api/admin/export/payments', [$admin, 'exportPaymentsCsv'], ['admin']);
+$router->get('/api/admin/export/enrollments', [$admin, 'exportEnrollmentsCsv'], ['admin']);
 
 $router->dispatch(new Request());

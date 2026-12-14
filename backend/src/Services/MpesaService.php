@@ -585,6 +585,34 @@ final class MpesaService
             ]);
 
             $this->pdo->commit();
+
+            // Non-blocking payment confirmation email & SMS
+            try {
+                $infoStmt = $this->pdo->prepare(
+                    'SELECT u.full_name, u.email, u.phone, c.title AS course_title, c.code AS course_code
+                     FROM users u JOIN courses c ON c.id = :cid WHERE u.id = :uid LIMIT 1'
+                );
+                $infoStmt->execute([':uid' => (int) $tx['user_id'], ':cid' => (int) $tx['course_id']]);
+                $info = $infoStmt->fetch(PDO::FETCH_ASSOC);
+                if ($info) {
+                    $amt = number_format((int) $tx['amount_kes']);
+                    $rcpt = $receiptNumber ?: 'CONFIRMED';
+                    NotificationService::sendEmail(
+                        (string) $info['email'],
+                        "M-Pesa Receipt {$rcpt} — Enrollment Confirmed",
+                        'Tuition Payment Confirmed & Classroom Unlocked',
+                        "<p>Dear <strong>{$info['full_name']}</strong>,</p>
+                         <p>Your M-Pesa payment of <strong>KES {$amt}</strong> (Receipt: <code>{$rcpt}</code>) for <strong>{$info['course_title']} ({$info['course_code']})</strong> has been confirmed.</p>
+                         <p>Your enrollment is now active in the SkySoft Academy Student Portal.</p>"
+                    );
+                    NotificationService::sendSms(
+                        (string) ($tx['phone_number'] ?: ($info['phone'] ?? '')),
+                        "SkySoft Academy: M-Pesa payment KES {$amt} (Ref {$rcpt}) confirmed for {$info['course_title']}. Sign in to start learning!"
+                    );
+                }
+            } catch (\Throwable) {
+                // ignore notification errors
+            }
         } catch (\Throwable $e) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();

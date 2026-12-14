@@ -91,6 +91,9 @@ export default function Navbar() {
           <NavLink to="/verify/SSA-2026-FSWD01" className={navLinkClass}>
             Verify Certificate
           </NavLink>
+          <NavLink to="/contact" className={navLinkClass}>
+            Contact
+          </NavLink>
           {user && (
             <NavLink to="/dashboard" className={navLinkClass}>
               Student Portal
@@ -173,6 +176,9 @@ export default function Navbar() {
               <span className="inline-flex items-center gap-2">
                 <Award className="h-4 w-4" /> Verify Certificate
               </span>
+            </NavLink>
+            <NavLink to="/contact" onClick={() => setMobileOpen(false)} className={navLinkClass}>
+              Contact &amp; Admissions
             </NavLink>
             {user && (
               <NavLink to="/dashboard" onClick={() => setMobileOpen(false)} className={navLinkClass}>

@@ -78,6 +78,7 @@ CREATE TABLE courses (
     fee_kes             INTEGER NOT NULL CHECK (fee_kes >= 0),
     level               VARCHAR(40) NOT NULL DEFAULT 'Beginner to Intermediate',
     certificate_title   VARCHAR(200) NOT NULL DEFAULT 'Certificate of Competence',
+    thumbnail_url       TEXT,
     instructor_id       BIGINT REFERENCES users(id) ON DELETE SET NULL,
     is_published        BOOLEAN NOT NULL DEFAULT TRUE,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -501,7 +502,7 @@ E'## Supervised Learning Without Data Leakage\n\nAlways split training and testi
 E'## Engineering Reliable AI Automations\n\nCombine deterministic Python validation (Pydantic schemas) with LLM reasoning to classify support tickets, summarize invoices, and extract structured fields from PDFs.\n\nAlways include human-in-the-loop review thresholds for financial or compliance decisions.', 38, 1, FALSE),
 
 -- Course 4 / Module 1
-(16, 10, 'Daraja OAuth 2.0 & 3,500-Second Token Caching', 'video', 'https://www.youtube.com/embed/2y_M_9T_5_8',
+(16, 10, 'Daraja OAuth 2.0 & 3,500-Second Token Caching', 'video', 'https://www.youtube.com/embed/WXsD0ZgxjRw',
 E'## Safaricom Daraja Authentication Architecture\n\nEvery Daraja API call requires an `Authorization: Bearer <access_token>` header obtained from `/oauth/v1/generate?grant_type=client_credentials` using HTTP Basic Auth (`base64(ConsumerKey:ConsumerSecret)`).\n\n### Why 3,500-Second Caching Matters\nDaraja tokens expire in **3,599 seconds**. Requesting a fresh token on every checkout slows down STK Push latency and triggers rate limits. Cache the token in PostgreSQL (`mpesa_tokens`) or Redis with a **3,500-second TTL** (a 99-second safety buffer before expiry).', 32, 1, TRUE),
 
 (17, 10, 'Phone Normalization & Lipa Na M-Pesa STK Push Request', 'reading', NULL,
@@ -800,5 +801,98 @@ SELECT setval('lesson_progress_id_seq', (SELECT COALESCE(MAX(id), 1) FROM lesson
 SELECT setval('quiz_attempts_id_seq', (SELECT COALESCE(MAX(id), 1) FROM quiz_attempts));
 SELECT setval('mpesa_transactions_id_seq', (SELECT COALESCE(MAX(id), 1) FROM mpesa_transactions));
 SELECT setval('certificates_id_seq', (SELECT COALESCE(MAX(id), 1) FROM certificates));
+
+-- =============================================================================
+-- 13. EXTENDED LMS TABLES (Resets, Submissions, Q&A, Reviews, Inquiries, Audits, Rate Limits, Settings)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS password_resets (
+    id          BIGSERIAL PRIMARY KEY,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash  CHAR(64) NOT NULL UNIQUE,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    used_at     TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS project_submissions (
+    id                  BIGSERIAL PRIMARY KEY,
+    user_id             BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    lesson_id           BIGINT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+    submission_url      TEXT,
+    file_url            TEXT,
+    notes               TEXT,
+    status              VARCHAR(30) NOT NULL DEFAULT 'submitted'
+                            CHECK (status IN ('submitted', 'reviewed', 'approved', 'needs_revision')),
+    grade_score         SMALLINT CHECK (grade_score IS NULL OR (grade_score BETWEEN 0 AND 100)),
+    instructor_feedback TEXT,
+    reviewed_by         BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    submitted_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    reviewed_at         TIMESTAMPTZ,
+    CONSTRAINT uq_project_submission_user_lesson UNIQUE (user_id, lesson_id)
+);
+
+CREATE TABLE IF NOT EXISTS lesson_comments (
+    id          BIGSERIAL PRIMARY KEY,
+    lesson_id   BIGINT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    parent_id   BIGINT REFERENCES lesson_comments(id) ON DELETE CASCADE,
+    body        TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS course_reviews (
+    id          BIGSERIAL PRIMARY KEY,
+    course_id   BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    rating      SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment     TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_course_review_user UNIQUE (course_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS contact_inquiries (
+    id              BIGSERIAL PRIMARY KEY,
+    full_name       VARCHAR(160) NOT NULL,
+    email           VARCHAR(190) NOT NULL,
+    phone           VARCHAR(30),
+    course_interest VARCHAR(220),
+    message         TEXT NOT NULL,
+    status          VARCHAR(20) NOT NULL DEFAULT 'new'
+                        CHECK (status IN ('new', 'replied', 'closed')),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id          BIGSERIAL PRIMARY KEY,
+    user_id     BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    action      VARCHAR(100) NOT NULL,
+    entity_type VARCHAR(60) NOT NULL,
+    entity_id   VARCHAR(80),
+    details     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    ip_address  VARCHAR(64),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+    bucket_key  VARCHAR(180) PRIMARY KEY,
+    hits        INTEGER NOT NULL DEFAULT 1,
+    reset_at    TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS site_settings (
+    setting_key     VARCHAR(80) PRIMARY KEY,
+    setting_value   TEXT NOT NULL,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO site_settings (setting_key, setting_value) VALUES
+('academy_name', 'SkySoft Academy — School of Technology & Innovation'),
+('support_phone', '+254 700 123 456'),
+('whatsapp_number', '254700123456'),
+('support_email', 'admissions@skysoftsystems.co.ke'),
+('website_url', 'https://skysoftacademy.skysoftsystems.co.ke'),
+('campus_address', 'SkySoft Innovation Hub, Westlands, Nairobi, Kenya'),
+('paybill_number', '522533')
+ON CONFLICT (setting_key) DO NOTHING;
 
 COMMIT;

@@ -1,17 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   Award,
+  Check,
   CheckCircle2,
   Circle,
+  Copy,
   Download,
   ExternalLink,
   FileDown,
   FileText,
   HelpCircle,
+  MessageSquare,
   PlayCircle,
+  Send,
   Sparkles,
+  Star,
+  Upload,
   Wrench,
 } from 'lucide-react';
 import { api } from '../services/api';
@@ -19,11 +26,19 @@ import { useAuth } from '../context/AuthContext';
 import { downloadCertificatePdf } from '../services/pdfGenerator';
 
 /**
- * Clean lightweight markdown renderer for technical reading notes.
+ * Rich technical Markdown renderer supporting headings, bullet/numbered lists,
+ * pipe-formatted Markdown tables, and syntax-styled code blocks with one-click Copy.
  */
 function TechnicalNotes({ markdown }) {
+  const [copiedIdx, setCopiedIdx] = useState(null);
   if (!markdown) return null;
   const blocks = markdown.split(/\n\n+/);
+
+  const handleCopy = (code, idx) => {
+    navigator.clipboard?.writeText(code);
+    setCopiedIdx(idx);
+    setTimeout(() => setCopiedIdx(null), 1800);
+  };
 
   return (
     <div className="space-y-4 text-sm leading-relaxed text-slate-700">
@@ -31,14 +46,63 @@ function TechnicalNotes({ markdown }) {
         if (block.startsWith('```')) {
           const code = block.replace(/^```[a-zA-Z]*\n?/, '').replace(/```$/, '');
           return (
-            <pre
-              key={idx}
-              className="overflow-x-auto rounded-xl border border-slate-200 bg-[#0B1F51] p-4 font-mono text-xs leading-relaxed text-blue-50"
-            >
-              <code>{code}</code>
-            </pre>
+            <div key={idx} className="relative overflow-hidden rounded-xl border border-slate-200 bg-[#0B1F51]">
+              <button
+                type="button"
+                onClick={() => handleCopy(code, idx)}
+                className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[10px] font-bold text-blue-100 hover:bg-white/20"
+              >
+                {copiedIdx === idx ? <Check className="h-3 w-3 text-[#FACC15]" /> : <Copy className="h-3 w-3" />}
+                {copiedIdx === idx ? 'Copied' : 'Copy'}
+              </button>
+              <pre className="overflow-x-auto p-4 pr-20 font-mono text-xs leading-relaxed text-blue-50">
+                <code>{code}</code>
+              </pre>
+            </div>
           );
         }
+
+        // Markdown Table Detection
+        const lines = block.split('\n').map((l) => l.trim());
+        if (lines.length >= 2 && lines[0].startsWith('|') && /^\|[\s\-:|]+\|$/.test(lines[1])) {
+          const headers = lines[0]
+            .split('|')
+            .slice(1, -1)
+            .map((h) => h.trim());
+          const rows = lines.slice(2).map((row) =>
+            row
+              .split('|')
+              .slice(1, -1)
+              .map((cell) => cell.trim())
+          );
+          return (
+            <div key={idx} className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="min-w-full divide-y divide-slate-200 text-xs">
+                <thead className="bg-[#0033CC] text-left font-extrabold uppercase tracking-wider text-white">
+                  <tr>
+                    {headers.map((h, hi) => (
+                      <th key={hi} className="px-4 py-2.5">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {rows.map((r, ri) => (
+                    <tr key={ri} className={ri % 2 === 1 ? 'bg-[#F8FAFC]' : ''}>
+                      {r.map((cell, ci) => (
+                        <td key={ci} className="px-4 py-2.5 font-medium text-[#0B1F51]">
+                          {cell.replace(/`/g, '')}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+
         if (block.startsWith('## ')) {
           return (
             <h3 key={idx} className="font-display text-lg font-extrabold text-[#0B1F51]">
@@ -54,7 +118,6 @@ function TechnicalNotes({ markdown }) {
           );
         }
         if (block.startsWith('- ') || block.startsWith('1. ')) {
-          const lines = block.split('\n');
           return (
             <ul key={idx} className="space-y-1.5 pl-4">
               {lines.map((line, li) => (
@@ -84,11 +147,25 @@ export default function CoursePlayerPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Active selection: { type: 'lesson', moduleId, lesson } | { type: 'quiz', module }
   const [activeItem, setActiveItem] = useState(null);
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizResult, setQuizResult] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  // Project submission state
+  const [subUrl, setSubUrl] = useState('');
+  const [subNotes, setSubNotes] = useState('');
+  const [subFile, setSubFile] = useState(null);
+  const [subStatusMsg, setSubStatusMsg] = useState('');
+
+  // Lesson Q&A comments state
+  const [comments, setComments] = useState([]);
+  const [commentBody, setCommentBody] = useState('');
+
+  // Course Review state
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewMsg, setReviewMsg] = useState('');
 
   const loadClassroom = (preserveSelection = false) => {
     api
@@ -102,14 +179,6 @@ export default function CoursePlayerPage() {
           } else {
             setActiveItem({ type: 'quiz', module: res.modules[0] });
           }
-        } else if (preserveSelection && activeItem?.type === 'lesson') {
-          for (const m of res.modules || []) {
-            const updatedLesson = m.lessons?.find((l) => l.id === activeItem.lesson.id);
-            if (updatedLesson) {
-              setActiveItem({ type: 'lesson', moduleId: m.id, lesson: updatedLesson });
-              break;
-            }
-          }
         }
       })
       .catch((err) => setError(err.message || 'Unable to load classroom.'))
@@ -120,6 +189,50 @@ export default function CoursePlayerPage() {
     setLoading(true);
     loadClassroom(false);
   }, [courseSlug]);
+
+  // Load comments & pre-fill submission when active lesson changes
+  useEffect(() => {
+    if (activeItem?.type !== 'lesson') return;
+    const les = activeItem.lesson;
+    setSubUrl(les.submission?.submission_url || '');
+    setSubNotes(les.submission?.notes || '');
+    setSubFile(null);
+    setSubStatusMsg('');
+    api
+      .getLessonComments(les.id)
+      .then((res) => setComments(res.comments || []))
+      .catch(() => setComments([]));
+  }, [activeItem?.type, activeItem?.lesson?.id]);
+
+  // Flatten ordered sequence of lessons + module quizzes for Prev / Next navigation
+  const flatItems = useMemo(() => {
+    if (!payload?.modules) return [];
+    const seq = [];
+    payload.modules.forEach((mod) => {
+      (mod.lessons || []).forEach((lesson) => {
+        seq.push({ type: 'lesson', moduleId: mod.id, lesson, key: `lesson-${lesson.id}` });
+      });
+      if (mod.quiz_questions?.length > 0) {
+        seq.push({ type: 'quiz', module: mod, key: `quiz-${mod.id}` });
+      }
+    });
+    return seq;
+  }, [payload]);
+
+  const currentFlatIndex = useMemo(() => {
+    if (!activeItem) return -1;
+    const key = activeItem.type === 'lesson' ? `lesson-${activeItem.lesson.id}` : `quiz-${activeItem.module.id}`;
+    return flatItems.findIndex((item) => item.key === key);
+  }, [activeItem, flatItems]);
+
+  const goToFlatIndex = (idx) => {
+    if (idx < 0 || idx >= flatItems.length) return;
+    const target = flatItems[idx];
+    setActiveItem(target);
+    setQuizAnswers({});
+    setQuizResult(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleToggleComplete = async (lesson) => {
     setSaving(true);
@@ -149,6 +262,56 @@ export default function CoursePlayerPage() {
     }
   };
 
+  const handleProjectSubmit = async (e, lesson) => {
+    e.preventDefault();
+    setSaving(true);
+    setSubStatusMsg('');
+    try {
+      const res = await api.submitProject(lesson.id, {
+        submission_url: subUrl,
+        notes: subNotes,
+        file: subFile,
+      });
+      setSubStatusMsg(res.message || 'Project submitted!');
+      setActiveItem((prev) =>
+        prev?.type === 'lesson' ? { ...prev, lesson: { ...prev.lesson, submission: res.submission } } : prev
+      );
+      loadClassroom(true);
+    } catch (err) {
+      setSubStatusMsg(`Error: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePostComment = async (e) => {
+    e.preventDefault();
+    if (!commentBody.trim() || activeItem?.type !== 'lesson') return;
+    try {
+      const res = await api.postLessonComment(activeItem.lesson.id, commentBody.trim());
+      if (res.comment) setComments((prev) => [...prev, res.comment]);
+      setCommentBody('');
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    if (!payload?.course) return;
+    setReviewMsg('');
+    try {
+      const res = await api.submitReview(payload.course.id, {
+        rating: reviewRating,
+        comment: reviewComment,
+      });
+      setReviewMsg(res.message || 'Review saved!');
+      setReviewComment('');
+    } catch (err) {
+      setReviewMsg(err.message);
+    }
+  };
+
   const handleQuizSubmit = async (e, mod) => {
     e.preventDefault();
     setSaving(true);
@@ -171,6 +334,17 @@ export default function CoursePlayerPage() {
                     passed: Boolean(m.quiz_summary?.passed || res.passed),
                     attempts_count: (m.quiz_summary?.attempts_count || 0) + 1,
                   },
+                  quiz_history: [
+                    {
+                      id: Date.now(),
+                      score_percent: res.score_percent,
+                      correct_count: res.correct_count,
+                      total_questions: res.total_questions,
+                      passed: res.passed,
+                      attempted_at: new Date().toISOString(),
+                    },
+                    ...(m.quiz_history || []),
+                  ],
                 }
               : m
           ),
@@ -224,8 +398,7 @@ export default function CoursePlayerPage() {
   }
 
   const { course, modules, certificate_eligibility: elig, certificate } = payload;
-  const pct =
-    elig?.total_lessons > 0 ? Math.round((elig.completed_lessons / elig.total_lessons) * 100) : 0;
+  const pct = elig?.total_lessons > 0 ? Math.round((elig.completed_lessons / elig.total_lessons) * 100) : 0;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
@@ -294,9 +467,8 @@ export default function CoursePlayerPage() {
 
       {/* Main Split Classroom Grid */}
       <div className="grid w-full grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-10 xl:px-14">
-        {/* LEFT SIDEBAR: Course Syllabus & Module Quizzes */}
+        {/* LEFT SIDEBAR: Graduation Checklist, Modules, Course Review */}
         <aside className="space-y-4 lg:col-span-4">
-          {/* Certificate Eligibility Status Box */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="text-xs font-extrabold uppercase tracking-wider text-[#0033CC]">
@@ -339,25 +511,18 @@ export default function CoursePlayerPage() {
             )}
           </div>
 
-          {/* Modules List */}
           <div className="space-y-3">
             {modules.map((mod, idx) => (
-              <div
-                key={mod.id}
-                className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
-              >
+              <div key={mod.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="border-b border-slate-100 bg-[#F8FAFC] px-4 py-3">
                   <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#0033CC]">
                     Module 0{idx + 1}
                   </div>
-                  <div className="font-display text-sm font-extrabold text-[#0B1F51]">
-                    {mod.title}
-                  </div>
+                  <div className="font-display text-sm font-extrabold text-[#0B1F51]">{mod.title}</div>
                 </div>
                 <div className="divide-y divide-slate-100">
                   {mod.lessons.map((les) => {
-                    const isSelected =
-                      activeItem?.type === 'lesson' && activeItem.lesson.id === les.id;
+                    const isSelected = activeItem?.type === 'lesson' && activeItem.lesson.id === les.id;
                     return (
                       <button
                         key={les.id}
@@ -389,7 +554,6 @@ export default function CoursePlayerPage() {
                     );
                   })}
 
-                  {/* End-of-Module Quiz Button */}
                   {mod.quiz_questions?.length > 0 && (
                     <button
                       type="button"
@@ -423,116 +587,315 @@ export default function CoursePlayerPage() {
               </div>
             ))}
           </div>
+
+          {/* Rate & Review This Course */}
+          <form onSubmit={handleSubmitReview} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F51]">
+              Rate &amp; Review Course
+            </div>
+            <div className="mt-2 flex gap-1">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setReviewRating(s)}
+                  className="p-0.5"
+                >
+                  <Star
+                    className={`h-5 w-5 ${
+                      s <= reviewRating ? 'fill-[#FACC15] text-[#EAB308]' : 'text-slate-300'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+            <textarea
+              rows={2}
+              required
+              minLength={5}
+              value={reviewComment}
+              onChange={(e) => setReviewComment(e.target.value)}
+              placeholder="Share your feedback for future learners..."
+              className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-[#0033CC] focus:outline-none"
+            />
+            <button type="submit" className="btn-royal mt-2 w-full py-2 text-xs font-bold">
+              Submit Course Review
+            </button>
+            {reviewMsg && <p className="mt-2 text-xs font-semibold text-emerald-700">{reviewMsg}</p>}
+          </form>
         </aside>
 
-        {/* RIGHT MAIN VIEWPORT: Video, Structured Reading Notes, Resources, OR Quiz */}
-        <main className="lg:col-span-8">
+        {/* RIGHT MAIN VIEWPORT */}
+        <main className="space-y-6 lg:col-span-8">
           {activeItem?.type === 'lesson' && (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
-              {/* Video Embed if video_url present */}
-              {activeItem.lesson.video_url && (
-                <div className="aspect-video w-full bg-[#0B1F51]">
-                  <iframe
-                    src={activeItem.lesson.video_url}
-                    title={activeItem.lesson.title}
-                    className="h-full w-full"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                </div>
-              )}
-
-              <div className="p-6 sm:p-8">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                  <div>
-                    <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#0033CC]">
-                      {activeItem.lesson.content_type === 'video' ? (
-                        <PlayCircle className="h-4 w-4" />
-                      ) : activeItem.lesson.content_type === 'project' ? (
-                        <Wrench className="h-4 w-4 text-[#D32F2F]" />
-                      ) : (
-                        <FileText className="h-4 w-4" />
-                      )}
-                      {activeItem.lesson.content_type} Lesson &bull; {activeItem.lesson.duration_minutes} min
-                    </div>
-                    <h2 className="mt-1 font-display text-2xl font-extrabold text-[#0B1F51]">
-                      {activeItem.lesson.title}
-                    </h2>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => handleToggleComplete(activeItem.lesson)}
-                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider transition ${
-                      activeItem.lesson.is_completed
-                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                        : 'bg-[#0033CC] text-white hover:bg-[#0A369D]'
-                    }`}
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    {activeItem.lesson.is_completed ? 'Completed' : 'Mark Complete'}
-                  </button>
-                </div>
-
-                {/* Structured Technical Reading Notes */}
-                <div className="mt-6">
-                  <TechnicalNotes markdown={activeItem.lesson.reading_markdown} />
-                </div>
-
-                {/* Downloadable Project Files & Resources */}
-                {activeItem.lesson.resources?.length > 0 && (
-                  <div className="mt-8 rounded-2xl border border-blue-100 bg-[#F8FAFC] p-5">
-                    <h3 className="flex items-center gap-2 font-display text-sm font-extrabold uppercase tracking-wider text-[#0033CC]">
-                      <FileDown className="h-4 w-4" />
-                      Downloadable Project Files &amp; Lab Resources
-                    </h3>
-                    <div className="mt-3 space-y-2.5">
-                      {activeItem.lesson.resources.map((res) => (
-                        <div
-                          key={res.id}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3"
-                        >
-                          <div className="flex items-center gap-3">
-                            <span className="rounded-lg bg-[#D32F2F] px-2.5 py-1 font-mono text-[10px] font-extrabold text-white">
-                              {res.file_type}
-                            </span>
-                            <div>
-                              <div className="text-sm font-bold text-[#0B1F51]">{res.title}</div>
-                              <div className="text-xs text-slate-500">{res.file_size_label}</div>
-                            </div>
-                          </div>
-                          <a
-                            href={res.file_url}
-                            download
-                            onClick={(e) => {
-                              // Create clean downloadable spec sheet if static file isn't hosted in demo
-                              e.preventDefault();
-                              const blob = new Blob(
-                                [
-                                  `SkySoft Academy — Lab Resource\nCourse: ${course.title}\nLesson: ${activeItem.lesson.title}\nFile: ${res.title}\nPowered by SkySoft Systems\n`,
-                                ],
-                                { type: 'text/plain;charset=utf-8' }
-                              );
-                              const url = URL.createObjectURL(blob);
-                              const a = document.createElement('a');
-                              a.href = url;
-                              a.download = res.title;
-                              a.click();
-                              URL.revokeObjectURL(url);
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0033CC] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0A369D]"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            Download
-                          </a>
-                        </div>
-                      ))}
-                    </div>
+            <>
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
+                {activeItem.lesson.video_url && (
+                  <div className="aspect-video w-full bg-[#0B1F51]">
+                    <iframe
+                      src={activeItem.lesson.video_url}
+                      title={activeItem.lesson.title}
+                      className="h-full w-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
                   </div>
                 )}
+
+                <div className="p-6 sm:p-8">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                      <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#0033CC]">
+                        {activeItem.lesson.content_type === 'video' ? (
+                          <PlayCircle className="h-4 w-4" />
+                        ) : activeItem.lesson.content_type === 'project' ? (
+                          <Wrench className="h-4 w-4 text-[#D32F2F]" />
+                        ) : (
+                          <FileText className="h-4 w-4" />
+                        )}
+                        {activeItem.lesson.content_type} Lesson &bull; {activeItem.lesson.duration_minutes} min
+                      </div>
+                      <h2 className="mt-1 font-display text-2xl font-extrabold text-[#0B1F51]">
+                        {activeItem.lesson.title}
+                      </h2>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleToggleComplete(activeItem.lesson)}
+                      className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider transition ${
+                        activeItem.lesson.is_completed
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          : 'bg-[#0033CC] text-white hover:bg-[#0A369D]'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {activeItem.lesson.is_completed ? 'Completed' : 'Mark Complete'}
+                    </button>
+                  </div>
+
+                  {/* Structured Technical Reading Notes (now with Table rendering + Code Copy) */}
+                  <div className="mt-6">
+                    <TechnicalNotes markdown={activeItem.lesson.reading_markdown} />
+                  </div>
+
+                  {/* Downloadable Project Files (serves real uploaded files directly) */}
+                  {activeItem.lesson.resources?.length > 0 && (
+                    <div className="mt-8 rounded-2xl border border-blue-100 bg-[#F8FAFC] p-5">
+                      <h3 className="flex items-center gap-2 font-display text-sm font-extrabold uppercase tracking-wider text-[#0033CC]">
+                        <FileDown className="h-4 w-4" />
+                        Downloadable Project Files &amp; Lab Resources
+                      </h3>
+                      <div className="mt-3 space-y-2.5">
+                        {activeItem.lesson.resources.map((res) => {
+                          const isHostedUpload =
+                            String(res.file_url || '').startsWith('/uploads/') ||
+                            String(res.file_url || '').startsWith('http');
+                          return (
+                            <div
+                              key={res.id}
+                              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3"
+                            >
+                              <div className="flex items-center gap-3">
+                                <span className="rounded-lg bg-[#D32F2F] px-2.5 py-1 font-mono text-[10px] font-extrabold text-white">
+                                  {res.file_type}
+                                </span>
+                                <div>
+                                  <div className="text-sm font-bold text-[#0B1F51]">{res.title}</div>
+                                  <div className="text-xs text-slate-500">{res.file_size_label}</div>
+                                </div>
+                              </div>
+                              {isHostedUpload ? (
+                                <a
+                                  href={res.file_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0033CC] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0A369D]"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  Download File
+                                </a>
+                              ) : (
+                                <a
+                                  href={res.file_url}
+                                  download
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    const blob = new Blob(
+                                      [
+                                        `SkySoft Academy — Lab Resource Guide\nCourse: ${course.title}\nLesson: ${activeItem.lesson.title}\nFile: ${res.title}\nNote: Replace with uploaded lab archive in Admin Curriculum Builder.\n`,
+                                      ],
+                                      { type: 'text/plain;charset=utf-8' }
+                                    );
+                                    const url = URL.createObjectURL(blob);
+                                    const a = document.createElement('a');
+                                    a.href = url;
+                                    a.download = res.title;
+                                    a.click();
+                                    URL.revokeObjectURL(url);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0033CC] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0A369D]"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  Download
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Project / Assignment Submission Panel (for project lessons) */}
+                  {activeItem.lesson.content_type === 'project' && (
+                    <div className="mt-8 rounded-2xl border-2 border-[#0033CC]/20 bg-[#EBF0FF]/40 p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-2 font-display text-sm font-extrabold uppercase tracking-wider text-[#0033CC]">
+                          <Upload className="h-4 w-4" />
+                          Submit Practical Capstone / Project
+                        </h3>
+                        {activeItem.lesson.submission && (
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                              activeItem.lesson.submission.status === 'approved'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : activeItem.lesson.submission.status === 'needs_revision'
+                                ? 'bg-red-100 text-[#D32F2F]'
+                                : 'bg-[#FEF9C3] text-[#0B1F51]'
+                            }`}
+                          >
+                            {activeItem.lesson.submission.status.replace('_', ' ')}
+                            {activeItem.lesson.submission.grade_score !== null &&
+                            activeItem.lesson.submission.grade_score !== undefined
+                              ? ` • ${activeItem.lesson.submission.grade_score}%`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
+
+                      {activeItem.lesson.submission?.instructor_feedback && (
+                        <div className="mt-3 rounded-xl border border-emerald-200 bg-white p-3 text-xs text-[#0B1F51]">
+                          <strong className="text-[#0033CC]">Instructor Feedback:</strong>{' '}
+                          {activeItem.lesson.submission.instructor_feedback}
+                        </div>
+                      )}
+
+                      <form onSubmit={(e) => handleProjectSubmit(e, activeItem.lesson)} className="mt-4 space-y-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase text-[#0B1F51]">
+                              GitHub / Live Demo URL
+                            </label>
+                            <input
+                              type="url"
+                              value={subUrl}
+                              onChange={(e) => setSubUrl(e.target.value)}
+                              placeholder="https://github.com/username/project"
+                              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase text-[#0B1F51]">
+                              Or Upload ZIP / PDF Deliverable
+                            </label>
+                            <input
+                              type="file"
+                              onChange={(e) => setSubFile(e.target.files?.[0] || null)}
+                              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                          </div>
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={subNotes}
+                          onChange={(e) => setSubNotes(e.target.value)}
+                          placeholder="Brief notes for your instructor (how to test, key highlights)..."
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button type="submit" disabled={saving} className="btn-crimson px-5 py-2 text-xs font-extrabold uppercase">
+                            {saving ? 'Submitting...' : activeItem.lesson.submission ? 'Update Submission' : 'Submit Project'}
+                          </button>
+                          {subStatusMsg && <span className="text-xs font-bold text-[#0033CC]">{subStatusMsg}</span>}
+                        </div>
+                      </form>
+                    </div>
+                  )}
+
+                  {/* Previous / Next Lesson Navigation Bar */}
+                  <div className="mt-8 flex items-center justify-between gap-3 border-t border-slate-200 pt-5">
+                    <button
+                      type="button"
+                      disabled={currentFlatIndex <= 0}
+                      onClick={() => goToFlatIndex(currentFlatIndex - 1)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-[#0B1F51] hover:border-[#0033CC] hover:text-[#0033CC] disabled:opacity-40"
+                    >
+                      <ArrowLeft className="h-4 w-4" /> Previous
+                    </button>
+                    <span className="text-xs font-semibold text-slate-400">
+                      Item {currentFlatIndex + 1} of {flatItems.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={currentFlatIndex >= flatItems.length - 1}
+                      onClick={() => goToFlatIndex(currentFlatIndex + 1)}
+                      className="btn-royal px-4 py-2 text-xs font-bold disabled:opacity-40"
+                    >
+                      Next <ArrowRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
+
+              {/* LESSON Q&A DISCUSSION THREAD */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card">
+                <h3 className="flex items-center gap-2 font-display text-base font-extrabold uppercase text-[#0B1F51]">
+                  <MessageSquare className="h-4 w-4 text-[#0033CC]" />
+                  Lesson Q&amp;A Discussion ({comments.length})
+                </h3>
+                <form onSubmit={handlePostComment} className="mt-4 flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={commentBody}
+                    onChange={(e) => setCommentBody(e.target.value)}
+                    placeholder="Ask a technical question or share a tip with your cohort..."
+                    className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-[#0033CC] focus:outline-none"
+                  />
+                  <button type="submit" className="btn-royal px-4 py-2 text-xs font-bold">
+                    <Send className="h-4 w-4" /> Post
+                  </button>
+                </form>
+
+                <div className="mt-5 space-y-3">
+                  {comments.length === 0 ? (
+                    <p className="text-xs text-slate-500">No questions posted on this lesson yet.</p>
+                  ) : (
+                    comments.map((c) => (
+                      <div key={c.id} className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-[#0B1F51]">{c.author_name}</span>
+                            {c.author_role !== 'student' && (
+                              <span className="rounded bg-[#0033CC] px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-[#FACC15]">
+                                {c.author_role}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-slate-400">
+                            {new Date(c.created_at).toLocaleDateString('en-KE')}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-slate-700">{c.body}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </>
           )}
 
           {/* END-OF-MODULE MULTIPLE CHOICE QUIZ */}
@@ -552,9 +915,7 @@ export default function CoursePlayerPage() {
                 {quizResult && (
                   <div
                     className={`mb-6 rounded-2xl border-2 p-5 ${
-                      quizResult.passed
-                        ? 'border-emerald-500 bg-emerald-50'
-                        : 'border-[#D32F2F] bg-red-50'
+                      quizResult.passed ? 'border-emerald-500 bg-emerald-50' : 'border-[#D32F2F] bg-red-50'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -574,7 +935,7 @@ export default function CoursePlayerPage() {
                     {quizResult.certificate && (
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3.5 ring-1 ring-emerald-200">
                         <div className="text-xs font-bold text-[#0B1F51]">
-                          All course requirements met! Your Certificate{' '}
+                          All course requirements met! Certificate{' '}
                           <span className="font-mono text-[#0033CC]">
                             {quizResult.certificate.certificate_code}
                           </span>{' '}
@@ -605,10 +966,7 @@ export default function CoursePlayerPage() {
                   {activeItem.module.quiz_questions.map((q, qIdx) => {
                     const fb = quizResult?.feedback?.find((f) => f.question_id === q.id);
                     return (
-                      <div
-                        key={q.id}
-                        className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-5"
-                      >
+                      <div key={q.id} className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-5">
                         <div className="font-display text-sm font-extrabold text-[#0B1F51]">
                           Q{qIdx + 1}. {q.question_text}
                         </div>
@@ -645,9 +1003,7 @@ export default function CoursePlayerPage() {
                         {fb && (
                           <div
                             className={`mt-3 rounded-lg p-3 text-xs font-medium ${
-                              fb.is_correct
-                                ? 'bg-emerald-100/70 text-emerald-900'
-                                : 'bg-red-100/70 text-[#C62828]'
+                              fb.is_correct ? 'bg-emerald-100/70 text-emerald-900' : 'bg-red-100/70 text-[#C62828]'
                             }`}
                           >
                             <strong>{fb.is_correct ? 'Correct:' : 'Review:'}</strong> {fb.explanation}
@@ -657,14 +1013,65 @@ export default function CoursePlayerPage() {
                     );
                   })}
 
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="btn-crimson px-6 py-3 text-sm font-extrabold uppercase tracking-wider"
-                  >
-                    {saving ? 'Grading Quiz...' : 'Submit Quiz Answers'}
-                  </button>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="btn-crimson px-6 py-3 text-sm font-extrabold uppercase tracking-wider"
+                    >
+                      {saving ? 'Grading Quiz...' : 'Submit Quiz Answers'}
+                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={currentFlatIndex <= 0}
+                        onClick={() => goToFlatIndex(currentFlatIndex - 1)}
+                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-[#0B1F51] disabled:opacity-40"
+                      >
+                        &larr; Prev
+                      </button>
+                      <button
+                        type="button"
+                        disabled={currentFlatIndex >= flatItems.length - 1}
+                        onClick={() => goToFlatIndex(currentFlatIndex + 1)}
+                        className="btn-outline-royal px-3 py-2 text-xs disabled:opacity-40"
+                      >
+                        Next &rarr;
+                      </button>
+                    </div>
+                  </div>
                 </form>
+
+                {/* Past Quiz Attempt History */}
+                {(activeItem.module.quiz_history || []).length > 0 && (
+                  <div className="mt-8 border-t border-slate-200 pt-5">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                      Previous Quiz Attempts
+                    </h4>
+                    <div className="mt-2.5 space-y-1.5">
+                      {activeItem.module.quiz_history.slice(0, 5).map((att) => (
+                        <div
+                          key={att.id}
+                          className="flex items-center justify-between rounded-lg bg-[#F8FAFC] px-3 py-2 text-xs"
+                        >
+                          <span className="text-slate-500">
+                            {new Date(att.attempted_at).toLocaleString('en-KE')}
+                          </span>
+                          <span className="font-bold text-[#0B1F51]">
+                            {att.score_percent}% ({att.correct_count}/{att.total_questions})
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                              att.passed ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-[#D32F2F]'
+                            }`}
+                          >
+                            {att.passed ? 'Passed' : 'Failed'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
