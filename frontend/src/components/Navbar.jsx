@@ -36,7 +36,7 @@ export default function Navbar() {
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white shadow-sm">
       {/* Top Institutional Announcement Strip */}
       <div className="bg-[#0B1F51] text-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-xs sm:px-6 lg:px-8">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-xs sm:px-6 lg:px-10 xl:px-14">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 rounded-full bg-[#FACC15] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0B1F51]">
               Enrollment Ongoing
@@ -62,7 +62,7 @@ export default function Navbar() {
       </div>
 
       {/* Main Navigation Bar */}
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+      <div className="flex h-16 w-full items-center justify-between px-4 sm:px-6 lg:px-10 xl:px-14">
         {/* Institutional Crest Brand */}
         <Link to="/" className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0033CC] text-white shadow-sm ring-2 ring-[#FACC15]">

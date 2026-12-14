@@ -40,7 +40,7 @@ export default function StudentDashboardPage() {
     <div className="min-h-screen bg-[#F8FAFC] pb-16">
       {/* Royal Blue Student Header */}
       <section className="bg-[#0033CC] py-10 text-white">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
               <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold uppercase tracking-wider text-[#0B1F51]">
@@ -89,7 +89,7 @@ export default function StudentDashboardPage() {
       </section>
 
       {/* Portal Tabs */}
-      <section className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
+      <section className="w-full px-4 pt-8 sm:px-6 lg:px-10 xl:px-14">
         <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
           {[
             { id: 'courses', label: `My Enrolled Courses (${data.enrollments.length})`, icon: BookOpen },

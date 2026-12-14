@@ -83,7 +83,7 @@ export default function CourseDetailPage() {
     <div className="min-h-screen bg-[#F8FAFC] pb-16">
       {/* Royal Blue Institutional Hero Header */}
       <section className="bg-gradient-to-br from-[#0033CC] via-[#0A369D] to-[#0B1F51] pb-14 pt-8 text-white">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
           <Link
             to="/courses"
             className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-200 hover:text-[#FACC15]"
@@ -202,7 +202,7 @@ export default function CourseDetailPage() {
       </section>
 
       {/* Main Content: Practical Outcomes + Module-by-Module Curriculum */}
-      <section className="mx-auto max-w-7xl px-4 pt-10 sm:px-6 lg:px-8">
+      <section className="w-full px-4 pt-10 sm:px-6 lg:px-10 xl:px-14">
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           <div className="space-y-8 lg:col-span-8">
             {/* Practical Hands-On Outcomes */}

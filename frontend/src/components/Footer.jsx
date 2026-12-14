@@ -8,7 +8,7 @@ export default function Footer() {
       {/* Subtle Gold Institutional Top Divider */}
       <div className="h-1.5 w-full bg-[#FACC15]" />
 
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <div className="w-full px-4 py-12 sm:px-6 lg:px-10 xl:px-14">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
           {/* Institutional Identity */}
           <div className="space-y-4">
@@ -142,7 +142,7 @@ export default function Footer() {
 
       {/* Bottom Institutional Copyright Bar */}
       <div className="border-t border-white/20 bg-[#C62828]">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-4 text-xs text-red-50 sm:flex-row sm:px-6 lg:px-8">
+        <div className="flex w-full flex-col items-center justify-between gap-2 px-4 py-4 text-xs text-red-50 sm:flex-row sm:px-6 lg:px-10 xl:px-14">
           <p>
             © {new Date().getFullYear()} SkySoft Academy — School of Technology &amp; Innovation. All rights reserved.
           </p>

@@ -28,8 +28,8 @@ export default function HomePage() {
 
   return (
     <div className="bg-[#F8FAFC]">
-      {/* HERO SECTION: Royal Blue Rounded Institutional Container + Gold Curved Accent */}
-      <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8 lg:pt-8">
+      {/* HERO SECTION: Full-Width Royal Blue Institutional Container + Gold Curved Accent */}
+      <section className="w-full px-3 pt-4 sm:px-6 lg:px-10 xl:px-14">
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0033CC] via-[#0A369D] to-[#0B1F51] px-6 py-12 text-white shadow-hero sm:px-10 lg:px-14 lg:py-16">
           {/* Subtle Architectural Grid Accent */}
           <div
@@ -170,7 +170,7 @@ export default function HomePage() {
       </section>
 
       {/* INSTITUTIONAL TRACKS QUICK BAR */}
-      <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      <section className="w-full px-4 py-10 sm:px-6 lg:px-10 xl:px-14">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs font-extrabold uppercase tracking-widest text-[#0033CC]">
@@ -220,7 +220,7 @@ export default function HomePage() {
 
       {/* HOW IT WORKS INSTITUTIONAL STRIP */}
       <section className="border-y border-slate-200 bg-white py-14">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
           <div className="text-center">
             <span className="inline-flex items-center gap-1 rounded-full bg-[#EBF0FF] px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0033CC]">
               Seamless Digital College Experience
@@ -280,7 +280,7 @@ export default function HomePage() {
       </section>
 
       {/* BOTTOM ADMISSIONS BANNER */}
-      <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <section className="w-full px-4 py-12 sm:px-6 lg:px-10 xl:px-14">
         <div className="flex flex-col items-center justify-between gap-6 rounded-2xl bg-[#0B1F51] px-8 py-9 text-white shadow-lg md:flex-row">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#FACC15]">

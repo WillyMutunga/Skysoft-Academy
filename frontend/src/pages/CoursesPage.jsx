@@ -48,7 +48,7 @@ export default function CoursesPage() {
     <div className="min-h-screen bg-[#F8FAFC] pb-16">
       {/* Royal Blue Catalog Header */}
       <section className="bg-[#0033CC] py-12 text-white">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
           <div className="inline-flex items-center gap-2 rounded-full bg-[#FACC15] px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0B1F51]">
             SkySoft Academy Short-Course Catalog
           </div>
@@ -62,7 +62,7 @@ export default function CoursesPage() {
       </section>
 
       {/* Filter Toolbar */}
-      <section className="mx-auto -mt-6 max-w-7xl px-4 sm:px-6 lg:px-8">
+      <section className="-mt-6 w-full px-4 sm:px-6 lg:px-10 xl:px-14">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
             {/* Search Input */}

@@ -204,7 +204,7 @@ export default function AdminPortalPage() {
     <div className="min-h-screen bg-[#F8FAFC] pb-16">
       {/* Royal Blue Admin Banner */}
       <section className="bg-[#0B1F51] py-10 text-white">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-14">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FACC15] px-3 py-0.5 text-xs font-extrabold uppercase tracking-wider text-[#0B1F51]">
@@ -278,7 +278,7 @@ export default function AdminPortalPage() {
         </div>
       </section>
 
-      <section className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
+      <section className="w-full px-4 pt-8 sm:px-6 lg:px-10 xl:px-14">
         {toast && (
           <div className="mb-5 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 shadow-sm">
             <CheckCircle2 className="h-4 w-4" />

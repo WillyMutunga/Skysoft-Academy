@@ -231,7 +231,7 @@ export default function CoursePlayerPage() {
     <div className="min-h-screen bg-[#F8FAFC]">
       {/* Distraction-Free Royal Blue Classroom Top Bar */}
       <div className="border-b border-blue-800 bg-[#0033CC] text-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+        <div className="flex w-full flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-10 xl:px-14">
           <div className="flex items-center gap-3">
             <Link
               to="/dashboard"
@@ -293,7 +293,7 @@ export default function CoursePlayerPage() {
       </div>
 
       {/* Main Split Classroom Grid */}
-      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-8">
+      <div className="grid w-full grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-10 xl:px-14">
         {/* LEFT SIDEBAR: Course Syllabus & Module Quizzes */}
         <aside className="space-y-4 lg:col-span-4">
           {/* Certificate Eligibility Status Box */}

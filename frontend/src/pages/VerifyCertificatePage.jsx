@@ -58,7 +58,7 @@ export default function VerifyCertificatePage() {
     <div className="min-h-screen bg-[#F8FAFC] pb-16">
       {/* Header Banner */}
       <section className="bg-[#0033CC] py-12 text-white">
-        <div className="mx-auto max-w-4xl px-4 text-center sm:px-6">
+        <div className="mx-auto w-full max-w-6xl px-4 text-center sm:px-6 lg:px-10">
           <div className="inline-flex items-center gap-2 rounded-full bg-[#FACC15] px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0B1F51]">
             <ShieldCheck className="h-4 w-4" />
             Official Credential Verification Registry
@@ -88,7 +88,7 @@ export default function VerifyCertificatePage() {
         </div>
       </section>
 
-      <section className="mx-auto -mt-6 max-w-4xl px-4 sm:px-6">
+      <section className="mx-auto -mt-6 w-full max-w-6xl px-4 sm:px-6 lg:px-10">
         {loading ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-card">
             <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#0033CC] border-t-[#FACC15]" />
