@@ -704,6 +704,15 @@ export const api = {
     });
   },
 
+  deleteCourse(id) {
+    return request(`/admin/courses/${id}`, { method: 'DELETE' }, async () => {
+      const state = loadLocalState();
+      state.courses = state.courses.filter((c) => c.id !== Number(id));
+      saveLocalState(state);
+      return { success: true, deleted_id: id };
+    });
+  },
+
   createModule(courseId, payload) {
     return request(`/admin/courses/${courseId}/modules`, { method: 'POST', body: JSON.stringify(payload) }, async () => {
       const state = loadLocalState();
@@ -722,6 +731,33 @@ export const api = {
       course.module_count = course.modules.length;
       saveLocalState(state);
       return { success: true, module: mod };
+    });
+  },
+
+  updateModule(id, payload) {
+    return request(`/admin/modules/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, async () => {
+      const state = loadLocalState();
+      for (const c of state.courses) {
+        const mod = c.modules?.find((m) => m.id === Number(id));
+        if (mod) {
+          Object.assign(mod, payload);
+          saveLocalState(state);
+          return { success: true, module: mod };
+        }
+      }
+      throw new Error('Module not found.');
+    });
+  },
+
+  deleteModule(id) {
+    return request(`/admin/modules/${id}`, { method: 'DELETE' }, async () => {
+      const state = loadLocalState();
+      for (const c of state.courses) {
+        c.modules = (c.modules || []).filter((m) => m.id !== Number(id));
+        c.module_count = c.modules.length;
+      }
+      saveLocalState(state);
+      return { success: true, deleted_id: id };
     });
   },
 
@@ -752,6 +788,37 @@ export const api = {
     });
   },
 
+  updateLesson(id, payload) {
+    return request(`/admin/lessons/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, async () => {
+      const state = loadLocalState();
+      for (const c of state.courses) {
+        for (const m of c.modules || []) {
+          const les = m.lessons?.find((l) => l.id === Number(id));
+          if (les) {
+            Object.assign(les, payload, { duration_minutes: Number(payload.duration_minutes ?? les.duration_minutes) });
+            saveLocalState(state);
+            return { success: true, lesson: les };
+          }
+        }
+      }
+      throw new Error('Lesson not found.');
+    });
+  },
+
+  deleteLesson(id) {
+    return request(`/admin/lessons/${id}`, { method: 'DELETE' }, async () => {
+      const state = loadLocalState();
+      for (const c of state.courses) {
+        for (const m of c.modules || []) {
+          m.lessons = (m.lessons || []).filter((l) => l.id !== Number(id));
+        }
+        c.lesson_count = (c.modules || []).reduce((acc, m) => acc + (m.lessons?.length || 0), 0);
+      }
+      saveLocalState(state);
+      return { success: true, deleted_id: id };
+    });
+  },
+
   createResource(lessonId, payload) {
     return request(`/admin/lessons/${lessonId}/resources`, { method: 'POST', body: JSON.stringify(payload) }, async () => {
       const state = loadLocalState();
@@ -767,6 +834,67 @@ export const api = {
         }
       }
       throw new Error('Lesson not found.');
+    });
+  },
+
+  deleteResource(id) {
+    return request(`/admin/resources/${id}`, { method: 'DELETE' }, async () => {
+      const state = loadLocalState();
+      for (const c of state.courses) {
+        for (const m of c.modules || []) {
+          for (const l of m.lessons || []) {
+            l.resources = (l.resources || []).filter((r) => r.id !== Number(id));
+          }
+        }
+      }
+      saveLocalState(state);
+      return { success: true, deleted_id: id };
+    });
+  },
+
+  createQuestion(moduleId, payload) {
+    return request(`/admin/modules/${moduleId}/questions`, { method: 'POST', body: JSON.stringify(payload) }, async () => {
+      const state = loadLocalState();
+      for (const c of state.courses) {
+        const mod = c.modules?.find((m) => m.id === Number(moduleId));
+        if (mod) {
+          const q = { id: Date.now(), module_id: Number(moduleId), ...payload };
+          mod.quiz_questions = [...(mod.quiz_questions || []), q];
+          saveLocalState(state);
+          return { success: true, question: q };
+        }
+      }
+      throw new Error('Module not found.');
+    });
+  },
+
+  updateQuestion(id, payload) {
+    return request(`/admin/questions/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, async () => {
+      const state = loadLocalState();
+      for (const c of state.courses) {
+        for (const m of c.modules || []) {
+          const q = m.quiz_questions?.find((item) => item.id === Number(id));
+          if (q) {
+            Object.assign(q, payload);
+            saveLocalState(state);
+            return { success: true, question: q };
+          }
+        }
+      }
+      throw new Error('Question not found.');
+    });
+  },
+
+  deleteQuestion(id) {
+    return request(`/admin/questions/${id}`, { method: 'DELETE' }, async () => {
+      const state = loadLocalState();
+      for (const c of state.courses) {
+        for (const m of c.modules || []) {
+          m.quiz_questions = (m.quiz_questions || []).filter((q) => q.id !== Number(id));
+        }
+      }
+      saveLocalState(state);
+      return { success: true, deleted_id: id };
     });
   },
 
@@ -836,6 +964,28 @@ export const api = {
     });
   },
 
+  rejectPayment(txId, reason = 'Rejected by SkySoft Academy Finance.') {
+    return request(`/admin/payments/${txId}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }, async () => {
+      const state = loadLocalState();
+      const tx = state.transactions.find((t) => t.id === Number(txId));
+      if (tx && tx.status !== 'completed') {
+        tx.status = 'failed';
+        tx.result_desc = reason;
+        saveLocalState(state);
+      }
+      return { success: true, transaction: tx };
+    });
+  },
+
+  deletePayment(txId) {
+    return request(`/admin/payments/${txId}`, { method: 'DELETE' }, async () => {
+      const state = loadLocalState();
+      state.transactions = state.transactions.filter((t) => t.id !== Number(txId));
+      saveLocalState(state);
+      return { success: true, deleted_id: txId };
+    });
+  },
+
   getAdminEnrollments() {
     return request('/admin/enrollments', { method: 'GET' }, async () => {
       const state = loadLocalState();
@@ -896,6 +1046,63 @@ export const api = {
         saveLocalState(state);
       }
       return { success: true, enrollment: enr };
+    });
+  },
+
+  deleteEnrollment(id) {
+    return request(`/admin/enrollments/${id}`, { method: 'DELETE' }, async () => {
+      const state = loadLocalState();
+      state.enrollments = state.enrollments.filter((e) => e.id !== Number(id) && e.enrollment_id !== Number(id));
+      saveLocalState(state);
+      return { success: true, deleted_id: id };
+    });
+  },
+
+  getAdminUsers() {
+    return request('/admin/users', { method: 'GET' }, async () => {
+      const state = loadLocalState();
+      return {
+        success: true,
+        users: state.users.map((u) => ({
+          ...u,
+          is_active: u.is_active ?? true,
+          enrollment_count: state.enrollments.filter((e) => e.user_id === u.id).length,
+          certificate_count: state.certificates.filter((c) => c.user_id === u.id).length,
+        })),
+      };
+    });
+  },
+
+  createUser(payload) {
+    return request('/admin/users', { method: 'POST', body: JSON.stringify(payload) }, async () => {
+      const state = loadLocalState();
+      const u = { id: Date.now(), is_active: true, created_at: new Date().toISOString(), ...payload };
+      delete u.password;
+      state.users.unshift(u);
+      saveLocalState(state);
+      return { success: true, user: u };
+    });
+  },
+
+  updateUser(id, payload) {
+    return request(`/admin/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, async () => {
+      const state = loadLocalState();
+      const u = state.users.find((item) => item.id === Number(id));
+      if (u) {
+        Object.assign(u, payload);
+        delete u.password;
+        saveLocalState(state);
+      }
+      return { success: true, user: u };
+    });
+  },
+
+  deleteUser(id) {
+    return request(`/admin/users/${id}`, { method: 'DELETE' }, async () => {
+      const state = loadLocalState();
+      state.users = state.users.filter((u) => u.id !== Number(id));
+      saveLocalState(state);
+      return { success: true, deleted_id: id };
     });
   },
 };

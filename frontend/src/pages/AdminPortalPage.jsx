@@ -1,40 +1,49 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   Award,
   Ban,
   BookOpen,
   CheckCircle2,
   CreditCard,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
   FilePlus,
   FolderPlus,
   GraduationCap,
+  HelpCircle,
   Layers,
   LayoutDashboard,
   LogOut,
   Menu,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   TrendingUp,
   UserCheck,
+  UserCog,
+  UserPlus,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { TRACKS } from '../data/seedFallback';
 import { useAuth } from '../context/AuthContext';
+import { downloadMpesaReceiptPdf } from '../services/pdfGenerator';
 
 export default function AdminPortalPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const isAdmin = user?.role === 'admin';
 
-  // Sidebar navigation state: 'overview' | 'courses' | 'curriculum' | 'ledger' | 'learners'
+  // Sidebar navigation state: 'overview' | 'courses' | 'curriculum' | 'ledger' | 'learners' | 'users'
   const [section, setSection] = useState('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -46,21 +55,32 @@ export default function AdminPortalPage() {
   const [enrollments, setEnrollments] = useState([]);
   const [learnerSearch, setLearnerSearch] = useState('');
   const [users, setUsers] = useState([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('all');
+
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
+  const [errorBanner, setErrorBanner] = useState('');
 
-  // Course creation modal state
-  const [showNewCourseModal, setShowNewCourseModal] = useState(false);
-  const [newCourse, setNewCourse] = useState({
-    title: '',
-    track: TRACKS[0],
-    duration_weeks: 6,
-    fee_kes: 15000,
-    short_description: '',
-    is_published: true,
-  });
+  // Reusable Confirm Delete Modal: { title, message, onConfirm }
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
-  // Curriculum builder active course
+  // Course Create / Edit Modal
+  const [courseModal, setCourseModal] = useState(null); // null | { mode: 'create'|'edit', data }
+
+  // Module Edit Modal
+  const [moduleModal, setModuleModal] = useState(null); // null | { id, title, description, pass_score_percent }
+
+  // Lesson Edit Modal
+  const [lessonModal, setLessonModal] = useState(null);
+
+  // Quiz Question Create / Edit Modal
+  const [quizModal, setQuizModal] = useState(null);
+
+  // User Create / Edit Modal
+  const [userModal, setUserModal] = useState(null); // null | { mode: 'create'|'edit', data }
+
+  // Curriculum Builder states
   const [selectedCourseId, setSelectedCourseId] = useState(null);
   const [newModuleTitle, setNewModuleTitle] = useState('');
   const [lessonDraft, setLessonDraft] = useState({
@@ -87,8 +107,14 @@ export default function AdminPortalPage() {
   });
 
   const notify = (msg) => {
+    setErrorBanner('');
     setToast(msg);
     setTimeout(() => setToast(''), 4000);
+  };
+
+  const notifyError = (err) => {
+    setToast('');
+    setErrorBanner(err?.message || String(err));
   };
 
   const loadAll = async () => {
@@ -102,14 +128,21 @@ export default function AdminPortalPage() {
       setMetrics(ov.metrics || {});
       setCourses(cr.courses || []);
       setEnrollments(enr.enrollments || []);
-      setUsers(enr.users || []);
       if (cr.courses?.length && !selectedCourseId) {
         setSelectedCourseId(cr.courses[0].id);
       }
       if (isAdmin) {
-        const pay = await api.getAdminPayments(ledgerFilter);
+        const [pay, usr] = await Promise.all([
+          api.getAdminPayments(ledgerFilter),
+          api.getAdminUsers(),
+        ]);
         setLedger({ totals: pay.totals || {}, transactions: pay.transactions || [] });
+        setUsers(usr.users || enr.users || []);
+      } else {
+        setUsers(enr.users || []);
       }
+    } catch (err) {
+      notifyError(err);
     } finally {
       setLoading(false);
     }
@@ -131,87 +164,434 @@ export default function AdminPortalPage() {
     navigate('/login');
   };
 
-  const handleCreateCourse = async (e) => {
-    e.preventDefault();
-    await api.createCourse(newCourse);
-    setShowNewCourseModal(false);
-    setNewCourse({
-      title: '',
-      track: TRACKS[0],
-      duration_weeks: 6,
-      fee_kes: 15000,
-      short_description: '',
-      is_published: true,
+  const askConfirm = (title, message, onConfirm) => {
+    setConfirmDialog({ title, message, onConfirm });
+  };
+
+  // --- Course Actions ---
+  const openCreateCourse = () => {
+    setCourseModal({
+      mode: 'create',
+      data: {
+        code: '',
+        title: '',
+        track: TRACKS[0],
+        duration_weeks: 6,
+        fee_kes: 15000,
+        level: 'Beginner to Intermediate',
+        short_description: '',
+        description: '',
+        outcomesText: '',
+        is_published: true,
+      },
     });
-    notify('New short course created and saved.');
-    loadAll();
+  };
+
+  const openEditCourse = (c) => {
+    setCourseModal({
+      mode: 'edit',
+      data: {
+        id: c.id,
+        code: c.code || '',
+        title: c.title || '',
+        track: c.track || TRACKS[0],
+        duration_weeks: c.duration_weeks || 6,
+        fee_kes: c.fee_kes || 15000,
+        level: c.level || 'Beginner to Intermediate',
+        short_description: c.short_description || '',
+        description: c.description || '',
+        outcomesText: Array.isArray(c.outcomes) ? c.outcomes.join('\n') : '',
+        is_published: Boolean(c.is_published),
+      },
+    });
+  };
+
+  const handleSaveCourse = async (e) => {
+    e.preventDefault();
+    try {
+      const d = courseModal.data;
+      const payload = {
+        code: d.code,
+        title: d.title,
+        track: d.track,
+        duration_weeks: Number(d.duration_weeks),
+        fee_kes: Number(d.fee_kes),
+        level: d.level,
+        short_description: d.short_description,
+        description: d.description || d.short_description,
+        outcomes: d.outcomesText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        is_published: Boolean(d.is_published),
+      };
+      if (courseModal.mode === 'create') {
+        await api.createCourse(payload);
+        notify('Short course created successfully.');
+      } else {
+        await api.updateCourse(d.id, payload);
+        notify('Course updated successfully.');
+      }
+      setCourseModal(null);
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleDeleteCourse = (c) => {
+    askConfirm(
+      'Delete Short Course',
+      `Are you sure you want to permanently delete "${c.title}" (${c.code}) and all its modules, lessons, and quizzes?`,
+      async () => {
+        try {
+          await api.deleteCourse(c.id);
+          if (selectedCourseId === c.id) setSelectedCourseId(null);
+          notify(`Deleted course "${c.title}".`);
+          loadAll();
+        } catch (err) {
+          notifyError(err);
+        }
+      }
+    );
   };
 
   const handleTogglePublish = async (courseId) => {
-    await api.toggleCoursePublish(courseId);
-    notify('Course publish status updated.');
-    loadAll();
+    try {
+      await api.toggleCoursePublish(courseId);
+      notify('Course publish status updated.');
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
+  // --- Module, Lesson, Resource, Quiz Actions ---
   const handleAddModule = async (e) => {
     e.preventDefault();
-    if (!selectedCourseId || !newModuleTitle.trim()) return;
-    await api.createModule(selectedCourseId, { title: newModuleTitle.trim(), pass_score_percent: 70 });
-    setNewModuleTitle('');
-    notify('Module added to course curriculum.');
-    loadAll();
+    if (!selectedCourse?.id || !newModuleTitle.trim()) return;
+    try {
+      await api.createModule(selectedCourse.id, { title: newModuleTitle.trim(), pass_score_percent: 70 });
+      setNewModuleTitle('');
+      notify('Module added to curriculum.');
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleSaveModuleEdit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.updateModule(moduleModal.id, moduleModal);
+      setModuleModal(null);
+      notify('Module updated.');
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleDeleteModule = (m) => {
+    askConfirm(
+      'Delete Module',
+      `Delete "${m.title}" and all lessons and quiz questions inside it?`,
+      async () => {
+        try {
+          await api.deleteModule(m.id);
+          notify('Module deleted.');
+          loadAll();
+        } catch (err) {
+          notifyError(err);
+        }
+      }
+    );
   };
 
   const handleAddLesson = async (e) => {
     e.preventDefault();
     if (!lessonDraft.moduleId || !lessonDraft.title.trim()) return;
-    await api.createLesson(lessonDraft.moduleId, lessonDraft);
-    setLessonDraft({
-      moduleId: lessonDraft.moduleId,
-      title: '',
-      content_type: 'video',
-      video_url: '',
-      duration_minutes: 25,
-      reading_markdown: '',
+    try {
+      await api.createLesson(lessonDraft.moduleId, lessonDraft);
+      setLessonDraft({
+        moduleId: lessonDraft.moduleId,
+        title: '',
+        content_type: 'video',
+        video_url: '',
+        duration_minutes: 25,
+        reading_markdown: '',
+      });
+      notify('Lesson added to module.');
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleSaveLessonEdit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.updateLesson(lessonModal.id, lessonModal);
+      setLessonModal(null);
+      notify('Lesson updated.');
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleDeleteLesson = (l) => {
+    askConfirm('Delete Lesson', `Delete lesson "${l.title}" and its attached lab files?`, async () => {
+      try {
+        await api.deleteLesson(l.id);
+        notify('Lesson deleted.');
+        loadAll();
+      } catch (err) {
+        notifyError(err);
+      }
     });
-    notify('Lesson added to module.');
-    loadAll();
   };
 
   const handleAddResource = async (e) => {
     e.preventDefault();
     if (!resourceDraft.lessonId || !resourceDraft.title.trim() || !resourceDraft.file_url.trim()) return;
-    await api.createResource(resourceDraft.lessonId, resourceDraft);
-    setResourceDraft({
-      lessonId: resourceDraft.lessonId,
-      title: '',
-      file_url: '',
-      file_type: 'PDF',
-      file_size_label: '1.2 MB',
+    try {
+      await api.createResource(resourceDraft.lessonId, resourceDraft);
+      setResourceDraft({
+        lessonId: resourceDraft.lessonId,
+        title: '',
+        file_url: '',
+        file_type: 'PDF',
+        file_size_label: '1.2 MB',
+      });
+      notify('Downloadable lab resource attached.');
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleDeleteResource = (r) => {
+    askConfirm('Remove Resource', `Detach resource "${r.title}"?`, async () => {
+      try {
+        await api.deleteResource(r.id);
+        notify('Resource removed.');
+        loadAll();
+      } catch (err) {
+        notifyError(err);
+      }
     });
-    notify('Downloadable lab resource attached.');
-    loadAll();
   };
 
+  const openCreateQuizQuestion = (mod) => {
+    setQuizModal({
+      mode: 'create',
+      moduleId: mod.id,
+      moduleTitle: mod.title,
+      data: {
+        question_text: '',
+        options: ['', '', '', ''],
+        correct_option_index: 0,
+        explanation: '',
+      },
+    });
+  };
+
+  const openEditQuizQuestion = (mod, q) => {
+    const opts = Array.isArray(q.options) ? [...q.options] : ['', '', '', ''];
+    while (opts.length < 4) opts.push('');
+    setQuizModal({
+      mode: 'edit',
+      moduleId: mod.id,
+      moduleTitle: mod.title,
+      data: {
+        id: q.id,
+        question_text: q.question_text,
+        options: opts,
+        correct_option_index: Number(q.correct_option_index || 0),
+        explanation: q.explanation || '',
+      },
+    });
+  };
+
+  const handleSaveQuizQuestion = async (e) => {
+    e.preventDefault();
+    try {
+      const cleanedOpts = quizModal.data.options.map((o) => o.trim()).filter(Boolean);
+      if (cleanedOpts.length < 2) {
+        notifyError('Provide at least 2 answer options.');
+        return;
+      }
+      const payload = {
+        question_text: quizModal.data.question_text,
+        options: cleanedOpts,
+        correct_option_index: Math.min(Number(quizModal.data.correct_option_index), cleanedOpts.length - 1),
+        explanation: quizModal.data.explanation,
+      };
+      if (quizModal.mode === 'create') {
+        await api.createQuestion(quizModal.moduleId, payload);
+        notify('Quiz question added.');
+      } else {
+        await api.updateQuestion(quizModal.data.id, payload);
+        notify('Quiz question updated.');
+      }
+      setQuizModal(null);
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleDeleteQuizQuestion = (q) => {
+    askConfirm('Delete Quiz Question', `Delete question "${q.question_text.slice(0, 70)}..."?`, async () => {
+      try {
+        await api.deleteQuestion(q.id);
+        notify('Quiz question deleted.');
+        loadAll();
+      } catch (err) {
+        notifyError(err);
+      }
+    });
+  };
+
+  // --- Payment Ledger Actions ---
   const handleConfirmManualPayment = async (txId) => {
-    await api.confirmManualPayment(txId);
-    notify('Manual Paybill confirmed and student enrolled.');
-    loadAll();
+    try {
+      await api.confirmManualPayment(txId);
+      notify('Manual Paybill confirmed and student enrolled.');
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
+  const handleRejectPayment = (tx) => {
+    askConfirm(
+      'Reject Pending Payment',
+      `Mark transaction ${tx.mpesa_receipt_number || tx.checkout_request_id} (KES ${Number(tx.amount_kes).toLocaleString()}) as FAILED / Rejected?`,
+      async () => {
+        try {
+          await api.rejectPayment(tx.id);
+          notify('Payment marked as rejected.');
+          loadAll();
+        } catch (err) {
+          notifyError(err);
+        }
+      }
+    );
+  };
+
+  const handleDeletePayment = (tx) => {
+    askConfirm(
+      'Delete Unsettled Payment Log',
+      `Permanently remove non-completed ledger entry ${tx.checkout_request_id}?`,
+      async () => {
+        try {
+          await api.deletePayment(tx.id);
+          notify('Payment log removed.');
+          loadAll();
+        } catch (err) {
+          notifyError(err);
+        }
+      }
+    );
+  };
+
+  // --- Enrollment Actions ---
   const handleGrantAccess = async (e) => {
     e.preventDefault();
     if (!grantForm.user_id || !grantForm.course_id) return;
-    await api.grantEnrollment(grantForm);
-    setGrantForm({ user_id: '', course_id: '', study_mode: 'Evening (Online)' });
-    notify('Course access manually granted to learner.');
-    loadAll();
+    try {
+      await api.grantEnrollment(grantForm);
+      setGrantForm({ user_id: '', course_id: '', study_mode: 'Evening (Online)' });
+      notify('Course access granted to learner.');
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
   };
 
   const handleEnrollmentStatus = async (enrollmentId, status) => {
-    await api.updateEnrollmentStatus(enrollmentId, status);
-    notify(`Learner access updated to ${status.toUpperCase()}.`);
-    loadAll();
+    try {
+      await api.updateEnrollmentStatus(enrollmentId, status);
+      notify(`Enrollment updated to ${status.toUpperCase()}.`);
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleDeleteEnrollment = (enr) => {
+    askConfirm(
+      'Delete Enrollment',
+      `Remove ${enr.student_name}'s enrollment from "${enr.course_title || enr.title}"?`,
+      async () => {
+        try {
+          await api.deleteEnrollment(enr.id || enr.enrollment_id);
+          notify('Enrollment removed.');
+          loadAll();
+        } catch (err) {
+          notifyError(err);
+        }
+      }
+    );
+  };
+
+  // --- User Management Actions ---
+  const openCreateUser = () => {
+    setUserModal({
+      mode: 'create',
+      data: { full_name: '', email: '', phone: '', role: 'student', password: 'Password123!', is_active: true },
+    });
+  };
+
+  const openEditUser = (u) => {
+    setUserModal({
+      mode: 'edit',
+      data: {
+        id: u.id,
+        full_name: u.full_name || '',
+        email: u.email || '',
+        phone: u.phone || '',
+        role: u.role || 'student',
+        is_active: u.is_active !== false,
+        password: '',
+      },
+    });
+  };
+
+  const handleSaveUser = async (e) => {
+    e.preventDefault();
+    try {
+      const d = userModal.data;
+      if (userModal.mode === 'create') {
+        await api.createUser(d);
+        notify(`Created ${d.role} account for ${d.full_name}.`);
+      } else {
+        await api.updateUser(d.id, d);
+        notify(`Updated account for ${d.full_name}.`);
+      }
+      setUserModal(null);
+      loadAll();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  const handleDeleteUser = (u) => {
+    askConfirm(
+      'Delete User Account',
+      `Permanently delete ${u.full_name} (${u.email})? Users with M-Pesa receipts or certificates cannot be deleted and should be deactivated instead.`,
+      async () => {
+        try {
+          await api.deleteUser(u.id);
+          notify(`Deleted user ${u.full_name}.`);
+          loadAll();
+        } catch (err) {
+          notifyError(err);
+        }
+      }
+    );
   };
 
   const selectedCourse = courses.find((c) => c.id === selectedCourseId) || courses[0];
@@ -243,6 +623,19 @@ export default function AdminPortalPage() {
     );
   }, [enrollments, learnerSearch]);
 
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      if (userRoleFilter !== 'all' && u.role !== userRoleFilter) return false;
+      if (!q) return true;
+      return (
+        String(u.full_name || '').toLowerCase().includes(q) ||
+        String(u.email || '').toLowerCase().includes(q) ||
+        String(u.phone || '').toLowerCase().includes(q)
+      );
+    });
+  }, [users, userSearch, userRoleFilter]);
+
   const pendingPaymentsCount = (ledger.transactions || []).filter((t) =>
     ['pending', 'pending_verification'].includes(t.status)
   ).length;
@@ -271,16 +664,20 @@ export default function AdminPortalPage() {
             ]
           : []),
         { id: 'learners', label: 'Students & Access', icon: Users, badge: enrollments.length },
+        ...(isAdmin
+          ? [{ id: 'users', label: 'Users & Roles', icon: UserCog, badge: users.length }]
+          : []),
       ],
     },
   ];
 
   const sectionMeta = {
     overview: { title: 'Executive Overview', subtitle: 'Real-time academic, enrollment, and M-Pesa revenue performance' },
-    courses: { title: 'Course Catalog & Pricing', subtitle: 'Create short courses, set KES tuition fees, and manage publish status' },
-    curriculum: { title: 'Curriculum Builder', subtitle: 'Structure course modules, video/reading lessons, and lab files' },
-    ledger: { title: 'M-Pesa Revenue & Payment Ledger', subtitle: 'Monitor Daraja STK Push attempts, receipts, and verify manual Paybill payments' },
-    learners: { title: 'Learner & Access Control', subtitle: 'Track learner progress, quiz averages, and manually grant or revoke course access' },
+    courses: { title: 'Course Catalog & Pricing', subtitle: 'Create, edit, publish/draft, or delete short courses and KES tuition' },
+    curriculum: { title: 'Curriculum Builder', subtitle: 'Add, edit, and delete modules, video/reading lessons, lab files, and MCQ quizzes' },
+    ledger: { title: 'M-Pesa Revenue & Payment Ledger', subtitle: 'Confirm manual Paybill codes, reject invalid attempts, download receipts, and audit Daraja logs' },
+    learners: { title: 'Learner & Access Control', subtitle: 'Grant access, mark completed, revoke/restore, or remove enrollments' },
+    users: { title: 'Users & Role Management', subtitle: 'Create, edit, suspend, reset passwords, and manage Student, Instructor, and Admin accounts' },
   }[section];
 
   return (
@@ -301,15 +698,10 @@ export default function AdminPortalPage() {
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* Sidebar Brand Crest */}
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
           <Link to="/" className="flex items-center gap-3">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow ring-2 ring-[#FACC15]">
-              <img
-                src="/logo.jpg"
-                alt="SkySoft Academy Logo"
-                className="h-full w-full object-contain"
-              />
+              <img src="/logo.jpg" alt="SkySoft Academy Logo" className="h-full w-full object-contain" />
             </div>
             <div className="leading-tight">
               <div className="font-display text-sm font-extrabold uppercase tracking-wide text-white">
@@ -330,7 +722,6 @@ export default function AdminPortalPage() {
           </button>
         </div>
 
-        {/* Sidebar Navigation Links */}
         <nav className="flex-1 space-y-6 overflow-y-auto px-3.5 py-5">
           {navGroups.map((group) => (
             <div key={group.label}>
@@ -355,9 +746,7 @@ export default function AdminPortalPage() {
                       }`}
                     >
                       <span className="flex items-center gap-3">
-                        <item.icon
-                          className={`h-4 w-4 ${active ? 'text-[#FACC15]' : 'text-blue-300'}`}
-                        />
+                        <item.icon className={`h-4 w-4 ${active ? 'text-[#FACC15]' : 'text-blue-300'}`} />
                         <span>{item.label}</span>
                       </span>
                       {item.badge !== undefined && item.badge !== null && (
@@ -377,7 +766,6 @@ export default function AdminPortalPage() {
             </div>
           ))}
 
-          {/* Quick External Portal Shortcuts */}
           <div className="border-t border-white/10 pt-5">
             <div className="px-3 text-[10px] font-extrabold uppercase tracking-widest text-blue-300/70">
               Platform Portals
@@ -385,36 +773,29 @@ export default function AdminPortalPage() {
             <div className="mt-2 space-y-1">
               <Link
                 to="/"
-                className="flex items-center justify-between rounded-xl px-3.5 py-2 text-xs font-semibold text-blue-200 hover:bg-white/10 hover:text-white"
+                className="flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-blue-200 hover:bg-white/10 hover:text-white"
               >
-                <span className="flex items-center gap-2.5">
-                  <ExternalLink className="h-4 w-4 text-blue-300" />
-                  Public Storefront
-                </span>
+                <ExternalLink className="h-4 w-4 text-blue-300" />
+                Public Storefront
               </Link>
               <Link
                 to="/dashboard"
-                className="flex items-center justify-between rounded-xl px-3.5 py-2 text-xs font-semibold text-blue-200 hover:bg-white/10 hover:text-white"
+                className="flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-blue-200 hover:bg-white/10 hover:text-white"
               >
-                <span className="flex items-center gap-2.5">
-                  <GraduationCap className="h-4 w-4 text-blue-300" />
-                  Student View
-                </span>
+                <GraduationCap className="h-4 w-4 text-blue-300" />
+                Student View
               </Link>
               <Link
                 to="/verify/SSA-2026-FSWD01"
-                className="flex items-center justify-between rounded-xl px-3.5 py-2 text-xs font-semibold text-blue-200 hover:bg-white/10 hover:text-white"
+                className="flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-blue-200 hover:bg-white/10 hover:text-white"
               >
-                <span className="flex items-center gap-2.5">
-                  <ShieldCheck className="h-4 w-4 text-[#FACC15]" />
-                  Certificate Registry
-                </span>
+                <ShieldCheck className="h-4 w-4 text-[#FACC15]" />
+                Certificate Registry
               </Link>
             </div>
           </div>
         </nav>
 
-        {/* Bottom Logged-in User Footer */}
         <div className="border-t border-white/10 bg-[#08173D] p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -441,7 +822,6 @@ export default function AdminPortalPage() {
       {/* MAIN MANAGEMENT WORKSPACE                                             */}
       {/* ===================================================================== */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Crisp White Top Header Bar */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 shadow-sm sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <button
@@ -469,18 +849,28 @@ export default function AdminPortalPage() {
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setShowNewCourseModal(true)}
-              className="btn-crimson px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider"
-            >
-              <Plus className="h-4 w-4" />
-              <span>New Course</span>
-            </button>
+            {section === 'users' && isAdmin ? (
+              <button
+                type="button"
+                onClick={openCreateUser}
+                className="btn-crimson px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Add User</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={openCreateCourse}
+                className="btn-crimson px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider"
+              >
+                <Plus className="h-4 w-4" />
+                <span>New Course</span>
+              </button>
+            )}
           </div>
         </header>
 
-        {/* Scrollable Workspace Content */}
         <div className="flex-1 p-4 sm:p-6 lg:p-8">
           {toast && (
             <div className="mb-5 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 shadow-sm">
@@ -489,6 +879,18 @@ export default function AdminPortalPage() {
                 {toast}
               </span>
               <button type="button" onClick={() => setToast('')} className="text-emerald-700 hover:text-emerald-900">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {errorBanner && (
+            <div className="mb-5 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-[#C62828] shadow-sm">
+              <span className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {errorBanner}
+              </span>
+              <button type="button" onClick={() => setErrorBanner('')} className="text-[#C62828]">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -507,7 +909,6 @@ export default function AdminPortalPage() {
               {/* ============================================================= */}
               {section === 'overview' && (
                 <div className="space-y-6">
-                  {/* KPI Grid */}
                   <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="rounded-2xl border border-blue-200 bg-gradient-to-br from-[#0033CC] to-[#0A369D] p-5 text-white shadow-sm">
                       <div className="flex items-center justify-between">
@@ -579,9 +980,7 @@ export default function AdminPortalPage() {
                     </div>
                   </div>
 
-                  {/* Two-Column Overview Snapshot */}
                   <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-                    {/* Recent M-Pesa Transactions */}
                     {isAdmin && (
                       <div className="rounded-2xl border border-slate-200 bg-white shadow-card xl:col-span-7">
                         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
@@ -614,7 +1013,7 @@ export default function AdminPortalPage() {
                                   </span>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-3">
+                              <div className="flex items-center gap-2.5">
                                 <span className="font-extrabold text-[#0B1F51]">
                                   KES {Number(tx.amount_kes).toLocaleString()}
                                 </span>
@@ -644,7 +1043,6 @@ export default function AdminPortalPage() {
                       </div>
                     )}
 
-                    {/* Recent Learner Progress */}
                     <div
                       className={`rounded-2xl border border-slate-200 bg-white shadow-card ${
                         isAdmin ? 'xl:col-span-5' : 'xl:col-span-12'
@@ -700,7 +1098,7 @@ export default function AdminPortalPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setShowNewCourseModal(true)}
+                      onClick={openCreateCourse}
                       className="btn-royal px-4 py-2 text-xs font-bold"
                     >
                       <Plus className="h-4 w-4" /> Create Short Course
@@ -749,16 +1147,36 @@ export default function AdminPortalPage() {
                               </button>
                             </td>
                             <td className="whitespace-nowrap px-5 py-3.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedCourseId(c.id);
-                                  setSection('curriculum');
-                                }}
-                                className="rounded-lg border border-[#0033CC] px-3 py-1.5 text-[11px] font-bold text-[#0033CC] hover:bg-[#0033CC] hover:text-white"
-                              >
-                                Edit Curriculum
-                              </button>
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditCourse(c)}
+                                  title="Edit Course Details & Pricing"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#0B1F51] hover:border-[#0033CC] hover:text-[#0033CC]"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" /> Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedCourseId(c.id);
+                                    setSection('curriculum');
+                                  }}
+                                  className="rounded-lg border border-[#0033CC] px-2.5 py-1.5 text-[11px] font-bold text-[#0033CC] hover:bg-[#0033CC] hover:text-white"
+                                >
+                                  Curriculum
+                                </button>
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteCourse(c)}
+                                    title="Delete Course"
+                                    className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-[#D32F2F] hover:bg-[#D32F2F] hover:text-white"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -769,14 +1187,13 @@ export default function AdminPortalPage() {
               )}
 
               {/* ============================================================= */}
-              {/* SECTION 3: CURRICULUM BUILDER                                 */}
+              {/* SECTION 3: CURRICULUM BUILDER (MODULES, LESSONS, FILES, QUIZ) */}
               {/* ============================================================= */}
               {section === 'curriculum' && (
                 <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-                  {/* Course Selector List */}
                   <div className="space-y-2.5 xl:col-span-4">
                     <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                      Select Course to Build
+                      Select Course to Manage
                     </div>
                     {courses.map((c) => {
                       const active = selectedCourse?.id === c.id;
@@ -808,7 +1225,6 @@ export default function AdminPortalPage() {
                     })}
                   </div>
 
-                  {/* Active Course Modules/Lessons/Resources Editor */}
                   <div className="xl:col-span-8">
                     {selectedCourse && (
                       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card">
@@ -821,39 +1237,175 @@ export default function AdminPortalPage() {
                               {selectedCourse.title}
                             </h2>
                           </div>
-                          <Link
-                            to={`/learn/${selectedCourse.slug}`}
-                            className="btn-outline-royal px-3.5 py-1.5 text-xs"
-                          >
-                            Preview Player
-                          </Link>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditCourse(selectedCourse)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-[#0B1F51] hover:border-[#0033CC] hover:text-[#0033CC]"
+                            >
+                              <Pencil className="h-3.5 w-3.5" /> Edit Course
+                            </button>
+                            <Link
+                              to={`/learn/${selectedCourse.slug}`}
+                              className="btn-outline-royal px-3.5 py-1.5 text-xs"
+                            >
+                              Preview Player
+                            </Link>
+                          </div>
                         </div>
 
-                        {/* Existing Modules */}
-                        <div className="mt-5 space-y-3">
+                        {/* Modules with Edit/Delete, Lessons with Edit/Delete, Resources with Delete, Quizzes with CRUD */}
+                        <div className="mt-5 space-y-4">
                           {(selectedCourse.modules || []).map((m, idx) => (
                             <div key={m.id} className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-                              <div className="flex items-center justify-between">
-                                <div className="font-display text-sm font-extrabold text-[#0B1F51]">
-                                  {idx + 1}. {m.title}
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
+                                <div>
+                                  <div className="font-display text-sm font-extrabold text-[#0B1F51]">
+                                    {idx + 1}. {m.title}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    Pass Score: <strong>{m.pass_score_percent || 70}%</strong> &bull;{' '}
+                                    {(m.lessons || []).length} lessons &bull;{' '}
+                                    {(m.quiz_questions || []).length} quiz questions
+                                  </div>
                                 </div>
-                                <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200">
-                                  Pass: {m.pass_score_percent || 70}%
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openCreateQuizQuestion(m)}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-[#FEF9C3] px-2.5 py-1 text-[11px] font-extrabold text-[#0B1F51] hover:bg-[#FACC15]"
+                                  >
+                                    <HelpCircle className="h-3.5 w-3.5" /> + Quiz Q
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setModuleModal({
+                                        id: m.id,
+                                        title: m.title,
+                                        description: m.description || '',
+                                        pass_score_percent: m.pass_score_percent || 70,
+                                      })
+                                    }
+                                    title="Edit Module"
+                                    className="rounded-lg border border-slate-300 bg-white p-1.5 text-[#0B1F51] hover:border-[#0033CC] hover:text-[#0033CC]"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteModule(m)}
+                                    title="Delete Module"
+                                    className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-[#D32F2F] hover:bg-[#D32F2F] hover:text-white"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
                               </div>
-                              <ul className="mt-2 space-y-1 text-xs text-slate-600">
+
+                              {/* Lessons List */}
+                              <div className="mt-3 space-y-2">
                                 {(m.lessons || []).map((l) => (
-                                  <li key={l.id} className="flex items-center justify-between">
-                                    <span>
-                                      &bull; <strong className="uppercase text-[#0033CC]">[{l.content_type}]</strong>{' '}
-                                      {l.title}
-                                    </span>
-                                    <span className="font-mono text-[11px] text-slate-400">
-                                      {l.duration_minutes}m &bull; {l.resources?.length || 0} files
-                                    </span>
-                                  </li>
+                                  <div key={l.id} className="rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div>
+                                        <span className="mr-1.5 rounded bg-[#EBF0FF] px-1.5 py-0.5 font-mono text-[10px] font-extrabold uppercase text-[#0033CC]">
+                                          {l.content_type}
+                                        </span>
+                                        <span className="font-bold text-[#0B1F51]">{l.title}</span>
+                                        <span className="ml-2 text-slate-400">({l.duration_minutes}m)</span>
+                                      </div>
+                                      <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setLessonModal({
+                                              id: l.id,
+                                              title: l.title,
+                                              content_type: l.content_type,
+                                              video_url: l.video_url || '',
+                                              duration_minutes: l.duration_minutes || 25,
+                                              reading_markdown: l.reading_markdown || '',
+                                            })
+                                          }
+                                          title="Edit Lesson"
+                                          className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-[#0033CC]"
+                                        >
+                                          <Pencil className="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteLesson(l)}
+                                          title="Delete Lesson"
+                                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-[#D32F2F]"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                    {/* Attached Resources */}
+                                    {(l.resources || []).length > 0 && (
+                                      <div className="mt-2 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2">
+                                        {l.resources.map((r) => (
+                                          <span
+                                            key={r.id}
+                                            className="inline-flex items-center gap-1.5 rounded-md bg-[#F8FAFC] px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200"
+                                          >
+                                            <span>{r.title}</span>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteResource(r)}
+                                              title="Delete Resource"
+                                              className="text-slate-400 hover:text-[#D32F2F]"
+                                            >
+                                              <X className="h-3 w-3" />
+                                            </button>
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
                                 ))}
-                              </ul>
+                              </div>
+
+                              {/* Module Quiz Questions List */}
+                              {(m.quiz_questions || []).length > 0 && (
+                                <div className="mt-3 border-t border-slate-200 pt-3">
+                                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                                    Module Quiz Questions ({m.quiz_questions.length})
+                                  </div>
+                                  <div className="mt-1.5 space-y-1.5">
+                                    {m.quiz_questions.map((q, qi) => (
+                                      <div
+                                        key={q.id}
+                                        className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs ring-1 ring-slate-200"
+                                      >
+                                        <span className="truncate font-medium text-[#0B1F51]">
+                                          Q{qi + 1}. {q.question_text}
+                                        </span>
+                                        <div className="flex shrink-0 items-center gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => openEditQuizQuestion(m, q)}
+                                            title="Edit Quiz Question"
+                                            className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-[#0033CC]"
+                                          >
+                                            <Pencil className="h-3.5 w-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteQuizQuestion(q)}
+                                            title="Delete Quiz Question"
+                                            className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-[#D32F2F]"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -990,7 +1542,6 @@ export default function AdminPortalPage() {
               {/* ============================================================= */}
               {section === 'ledger' && isAdmin && (
                 <div className="space-y-5">
-                  {/* Ledger Summary Row */}
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                       <div className="text-xs font-bold uppercase text-slate-400">Confirmed Revenue</div>
@@ -1012,7 +1563,6 @@ export default function AdminPortalPage() {
                     </div>
                   </div>
 
-                  {/* Filter & Search Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div className="relative w-full sm:w-80">
                       <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -1044,7 +1594,6 @@ export default function AdminPortalPage() {
                     </div>
                   </div>
 
-                  {/* Ledger Table */}
                   <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
                     <div className="overflow-x-auto">
                       <table className="min-w-full divide-y divide-slate-200 text-xs">
@@ -1057,7 +1606,7 @@ export default function AdminPortalPage() {
                             <th className="px-4 py-3.5">Phone</th>
                             <th className="px-4 py-3.5">Amount</th>
                             <th className="px-4 py-3.5">Status</th>
-                            <th className="px-4 py-3.5 text-right">Action</th>
+                            <th className="px-4 py-3.5 text-right">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -1096,17 +1645,47 @@ export default function AdminPortalPage() {
                                 </span>
                               </td>
                               <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                                {tx.status === 'pending_verification' ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleConfirmManualPayment(tx.id)}
-                                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
-                                  >
-                                    Confirm &amp; Enroll
-                                  </button>
-                                ) : (
-                                  <span className="text-slate-400">—</span>
-                                )}
+                                <div className="inline-flex items-center gap-1.5">
+                                  {tx.status === 'completed' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => downloadMpesaReceiptPdf(tx)}
+                                      title="Download Official Receipt PDF"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#0033CC] px-2.5 py-1 text-[11px] font-bold text-[#0033CC] hover:bg-[#0033CC] hover:text-white"
+                                    >
+                                      <Download className="h-3.5 w-3.5" /> Receipt
+                                    </button>
+                                  )}
+                                  {tx.status === 'pending_verification' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleConfirmManualPayment(tx.id)}
+                                      className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                                    >
+                                      Confirm
+                                    </button>
+                                  )}
+                                  {['pending', 'pending_verification'].includes(tx.status) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRejectPayment(tx)}
+                                      title="Reject Payment"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                                    >
+                                      <XCircle className="h-3.5 w-3.5" /> Reject
+                                    </button>
+                                  )}
+                                  {tx.status !== 'completed' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeletePayment(tx)}
+                                      title="Delete Log"
+                                      className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-[#D32F2F] hover:bg-[#D32F2F] hover:text-white"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -1200,7 +1779,7 @@ export default function AdminPortalPage() {
                             <th className="px-5 py-3.5">Progress</th>
                             <th className="px-5 py-3.5">Avg Quiz</th>
                             <th className="px-5 py-3.5">Status</th>
-                            {isAdmin && <th className="px-5 py-3.5 text-right">Access Control</th>}
+                            {isAdmin && <th className="px-5 py-3.5 text-right">Actions</th>}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -1248,29 +1827,160 @@ export default function AdminPortalPage() {
                               </td>
                               {isAdmin && (
                                 <td className="whitespace-nowrap px-5 py-3.5 text-right">
-                                  {enr.status === 'revoked' ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    {enr.status === 'revoked' ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleEnrollmentStatus(enr.id || enr.enrollment_id, 'active')
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-lg bg-[#0033CC] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#0A369D]"
+                                      >
+                                        <UserCheck className="h-3.5 w-3.5" /> Restore
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleEnrollmentStatus(enr.id || enr.enrollment_id, 'revoked')
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-lg border border-[#D32F2F] px-2.5 py-1.5 text-[11px] font-bold text-[#D32F2F] hover:bg-[#D32F2F] hover:text-white"
+                                      >
+                                        <Ban className="h-3.5 w-3.5" /> Revoke
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        handleEnrollmentStatus(enr.id || enr.enrollment_id, 'active')
-                                      }
-                                      className="inline-flex items-center gap-1 rounded-lg bg-[#0033CC] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#0A369D]"
+                                      onClick={() => handleDeleteEnrollment(enr)}
+                                      title="Delete Enrollment"
+                                      className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-[#D32F2F] hover:bg-[#D32F2F] hover:text-white"
                                     >
-                                      <UserCheck className="h-3.5 w-3.5" /> Restore
+                                      <Trash2 className="h-3.5 w-3.5" />
                                     </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleEnrollmentStatus(enr.id || enr.enrollment_id, 'revoked')
-                                      }
-                                      className="inline-flex items-center gap-1 rounded-lg border border-[#D32F2F] px-3 py-1.5 text-[11px] font-bold text-[#D32F2F] hover:bg-[#D32F2F] hover:text-white"
-                                    >
-                                      <Ban className="h-3.5 w-3.5" /> Revoke
-                                    </button>
-                                  )}
+                                  </div>
                                 </td>
                               )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ============================================================= */}
+              {/* SECTION 6: USERS & ROLE MANAGEMENT (ADMIN)                    */}
+              {/* ============================================================= */}
+              {section === 'users' && isAdmin && (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div className="relative w-full sm:w-80">
+                      <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                      <input
+                        type="text"
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                        placeholder="Search name, email, or phone..."
+                        className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] py-2 pl-9 pr-3 text-xs focus:border-[#0033CC] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {['all', 'student', 'instructor', 'admin'].map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setUserRoleFilter(r)}
+                          className={`rounded-lg px-3 py-1.5 text-[11px] font-bold uppercase ${
+                            userRoleFilter === r
+                              ? 'bg-[#0033CC] text-white'
+                              : 'bg-[#F8FAFC] text-[#0B1F51] ring-1 ring-slate-200 hover:bg-[#EBF0FF]'
+                          }`}
+                        >
+                          {r}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={openCreateUser}
+                        className="btn-royal px-3.5 py-1.5 text-xs font-bold"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" /> Add User
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-slate-200 text-xs">
+                        <thead className="bg-[#F8FAFC] text-left font-extrabold uppercase tracking-wider text-slate-500">
+                          <tr>
+                            <th className="px-5 py-3.5">User</th>
+                            <th className="px-5 py-3.5">Phone</th>
+                            <th className="px-5 py-3.5">Role</th>
+                            <th className="px-5 py-3.5">Status</th>
+                            <th className="px-5 py-3.5">Enrollments / Certs</th>
+                            <th className="px-5 py-3.5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {filteredUsers.map((u) => (
+                            <tr key={u.id} className="hover:bg-[#F8FAFC]">
+                              <td className="px-5 py-3.5">
+                                <div className="font-bold text-[#0B1F51]">{u.full_name}</div>
+                                <div className="text-slate-500">{u.email}</div>
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3.5 font-mono text-slate-600">
+                                {u.phone || '—'}
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3.5">
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                                    u.role === 'admin'
+                                      ? 'bg-red-100 text-[#D32F2F]'
+                                      : u.role === 'instructor'
+                                      ? 'bg-[#FEF9C3] text-[#0B1F51]'
+                                      : 'bg-[#EBF0FF] text-[#0033CC]'
+                                  }`}
+                                >
+                                  {u.role}
+                                </span>
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3.5">
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                                    u.is_active !== false
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : 'bg-slate-200 text-slate-600'
+                                  }`}
+                                >
+                                  {u.is_active !== false ? 'Active' : 'Suspended'}
+                                </span>
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3.5 text-slate-600">
+                                {u.enrollment_count || 0} courses &bull; {u.certificate_count || 0} certs
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3.5 text-right">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditUser(u)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#0B1F51] hover:border-[#0033CC] hover:text-[#0033CC]"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" /> Edit
+                                  </button>
+                                  {u.id !== user?.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteUser(u)}
+                                      title="Delete User"
+                                      className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-[#D32F2F] hover:bg-[#D32F2F] hover:text-white"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -1285,46 +1995,61 @@ export default function AdminPortalPage() {
       </div>
 
       {/* ===================================================================== */}
-      {/* CREATE NEW COURSE MODAL                                               */}
+      {/* MODAL: CREATE / EDIT COURSE                                           */}
       {/* ===================================================================== */}
-      {showNewCourseModal && (
+      {courseModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F51]/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
             <div className="flex items-center justify-between bg-[#0033CC] px-6 py-4 text-white">
               <div>
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#FACC15]">
                   Academic Catalog
                 </div>
                 <h3 className="font-display text-lg font-extrabold uppercase">
-                  Create New Short Course
+                  {courseModal.mode === 'create' ? 'Create New Short Course' : 'Edit Short Course'}
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setShowNewCourseModal(false)}
+                onClick={() => setCourseModal(null)}
                 className="rounded-lg p-1 text-blue-100 hover:bg-white/10"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <form onSubmit={handleCreateCourse} className="grid grid-cols-1 gap-4 p-6 sm:grid-cols-2">
-              <div className="sm:col-span-2">
+            <form onSubmit={handleSaveCourse} className="grid grid-cols-1 gap-4 p-6 sm:grid-cols-2">
+              <div>
                 <label className="block text-xs font-bold uppercase text-[#0B1F51]">Course Title</label>
                 <input
                   type="text"
                   required
-                  value={newCourse.title}
-                  onChange={(e) => setNewCourse({ ...newCourse, title: e.target.value })}
-                  placeholder="e.g. Mobile App Engineering with Flutter"
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#0033CC] focus:outline-none"
+                  value={courseModal.data.title}
+                  onChange={(e) =>
+                    setCourseModal({ ...courseModal, data: { ...courseModal.data, title: e.target.value } })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-[#0033CC] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">Course Code</label>
+                <input
+                  type="text"
+                  value={courseModal.data.code}
+                  onChange={(e) =>
+                    setCourseModal({ ...courseModal, data: { ...courseModal.data, code: e.target.value } })
+                  }
+                  placeholder="Auto-generated if blank"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-sm uppercase focus:border-[#0033CC] focus:outline-none"
                 />
               </div>
               <div>
                 <label className="block text-xs font-bold uppercase text-[#0B1F51]">Track</label>
                 <select
-                  value={newCourse.track}
-                  onChange={(e) => setNewCourse({ ...newCourse, track: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  value={courseModal.data.track}
+                  onChange={(e) =>
+                    setCourseModal({ ...courseModal, data: { ...courseModal.data, track: e.target.value } })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
                 >
                   {TRACKS.map((t) => (
                     <option key={t} value={t}>
@@ -1341,11 +2066,14 @@ export default function AdminPortalPage() {
                     min={1}
                     max={24}
                     required
-                    value={newCourse.duration_weeks}
+                    value={courseModal.data.duration_weeks}
                     onChange={(e) =>
-                      setNewCourse({ ...newCourse, duration_weeks: Number(e.target.value) })
+                      setCourseModal({
+                        ...courseModal,
+                        data: { ...courseModal.data, duration_weeks: Number(e.target.value) },
+                      })
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
@@ -1355,48 +2083,482 @@ export default function AdminPortalPage() {
                     min={0}
                     step={500}
                     required
-                    value={newCourse.fee_kes}
-                    onChange={(e) => setNewCourse({ ...newCourse, fee_kes: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                    value={courseModal.data.fee_kes}
+                    onChange={(e) =>
+                      setCourseModal({
+                        ...courseModal,
+                        data: { ...courseModal.data, fee_kes: Number(e.target.value) },
+                      })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
               </div>
               <div className="sm:col-span-2">
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">Short Description</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={courseModal.data.short_description}
+                  onChange={(e) =>
+                    setCourseModal({
+                      ...courseModal,
+                      data: { ...courseModal.data, short_description: e.target.value },
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
                 <label className="block text-xs font-bold uppercase text-[#0B1F51]">
-                  Short Description
+                  Learning Outcomes (one per line)
                 </label>
                 <textarea
                   rows={3}
-                  required
-                  value={newCourse.short_description}
-                  onChange={(e) => setNewCourse({ ...newCourse, short_description: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-[#0033CC] focus:outline-none"
+                  value={courseModal.data.outcomesText}
+                  onChange={(e) =>
+                    setCourseModal({
+                      ...courseModal,
+                      data: { ...courseModal.data, outcomesText: e.target.value },
+                    })
+                  }
+                  placeholder="Build responsive apps with React..."
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs"
                 />
               </div>
               <div className="flex items-center justify-between pt-2 sm:col-span-2">
                 <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0B1F51]">
                   <input
                     type="checkbox"
-                    checked={newCourse.is_published}
-                    onChange={(e) => setNewCourse({ ...newCourse, is_published: e.target.checked })}
+                    checked={courseModal.data.is_published}
+                    onChange={(e) =>
+                      setCourseModal({
+                        ...courseModal,
+                        data: { ...courseModal.data, is_published: e.target.checked },
+                      })
+                    }
                     className="h-4 w-4 accent-[#0033CC]"
                   />
-                  Publish to storefront immediately
+                  Published on Storefront
                 </label>
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowNewCourseModal(false)}
+                    onClick={() => setCourseModal(null)}
                     className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-600"
                   >
                     Cancel
                   </button>
                   <button type="submit" className="btn-crimson px-5 py-2 text-xs font-extrabold uppercase">
-                    Save Course
+                    {courseModal.mode === 'create' ? 'Create Course' : 'Save Changes'}
                   </button>
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: EDIT MODULE                                                    */}
+      {/* ===================================================================== */}
+      {moduleModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F51]/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0033CC] px-6 py-4 text-white">
+              <h3 className="font-display text-base font-extrabold uppercase">Edit Module</h3>
+              <button type="button" onClick={() => setModuleModal(null)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveModuleEdit} className="space-y-4 p-6">
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">Module Title</label>
+                <input
+                  type="text"
+                  required
+                  value={moduleModal.title}
+                  onChange={(e) => setModuleModal({ ...moduleModal, title: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">Description</label>
+                <textarea
+                  rows={2}
+                  value={moduleModal.description}
+                  onChange={(e) => setModuleModal({ ...moduleModal, description: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">
+                  Quiz Pass Score (%)
+                </label>
+                <input
+                  type="number"
+                  min={50}
+                  max={100}
+                  value={moduleModal.pass_score_percent}
+                  onChange={(e) =>
+                    setModuleModal({ ...moduleModal, pass_score_percent: Number(e.target.value) })
+                  }
+                  className="mt-1 w-32 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModuleModal(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn-royal px-5 py-2 text-xs font-extrabold uppercase">
+                  Save Module
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: EDIT LESSON                                                    */}
+      {/* ===================================================================== */}
+      {lessonModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F51]/60 p-4 backdrop-blur-sm">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0033CC] px-6 py-4 text-white">
+              <h3 className="font-display text-base font-extrabold uppercase">Edit Lesson</h3>
+              <button type="button" onClick={() => setLessonModal(null)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveLessonEdit} className="space-y-4 p-6">
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">Lesson Title</label>
+                <input
+                  type="text"
+                  required
+                  value={lessonModal.title}
+                  onChange={(e) => setLessonModal({ ...lessonModal, title: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-[#0B1F51]">Type</label>
+                  <select
+                    value={lessonModal.content_type}
+                    onChange={(e) => setLessonModal({ ...lessonModal, content_type: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    <option value="video">Video</option>
+                    <option value="reading">Reading</option>
+                    <option value="project">Project</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-[#0B1F51]">Duration (min)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    value={lessonModal.duration_minutes}
+                    onChange={(e) =>
+                      setLessonModal({ ...lessonModal, duration_minutes: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">Video Embed URL</label>
+                <input
+                  type="url"
+                  value={lessonModal.video_url}
+                  onChange={(e) => setLessonModal({ ...lessonModal, video_url: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">
+                  Technical Reading Notes (Markdown)
+                </label>
+                <textarea
+                  rows={6}
+                  value={lessonModal.reading_markdown}
+                  onChange={(e) => setLessonModal({ ...lessonModal, reading_markdown: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-xs"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setLessonModal(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn-royal px-5 py-2 text-xs font-extrabold uppercase">
+                  Save Lesson
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: CREATE / EDIT QUIZ QUESTION                                    */}
+      {/* ===================================================================== */}
+      {quizModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F51]/60 p-4 backdrop-blur-sm">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0033CC] px-6 py-4 text-white">
+              <div>
+                <div className="text-[10px] font-extrabold uppercase text-[#FACC15]">
+                  {quizModal.moduleTitle}
+                </div>
+                <h3 className="font-display text-base font-extrabold uppercase">
+                  {quizModal.mode === 'create' ? 'Add MCQ Quiz Question' : 'Edit Quiz Question'}
+                </h3>
+              </div>
+              <button type="button" onClick={() => setQuizModal(null)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveQuizQuestion} className="space-y-4 p-6">
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">Question</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={quizModal.data.question_text}
+                  onChange={(e) =>
+                    setQuizModal({
+                      ...quizModal,
+                      data: { ...quizModal.data, question_text: e.target.value },
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">
+                  Answer Options (select radio for correct answer)
+                </label>
+                {quizModal.data.options.map((opt, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="correct_opt"
+                      checked={Number(quizModal.data.correct_option_index) === idx}
+                      onChange={() =>
+                        setQuizModal({
+                          ...quizModal,
+                          data: { ...quizModal.data, correct_option_index: idx },
+                        })
+                      }
+                      className="h-4 w-4 accent-[#0033CC]"
+                    />
+                    <input
+                      type="text"
+                      required={idx < 2}
+                      value={opt}
+                      onChange={(e) => {
+                        const next = [...quizModal.data.options];
+                        next[idx] = e.target.value;
+                        setQuizModal({ ...quizModal, data: { ...quizModal.data, options: next } });
+                      }}
+                      placeholder={`Option ${idx + 1}`}
+                      className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                ))}
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">Explanation</label>
+                <input
+                  type="text"
+                  value={quizModal.data.explanation}
+                  onChange={(e) =>
+                    setQuizModal({
+                      ...quizModal,
+                      data: { ...quizModal.data, explanation: e.target.value },
+                    })
+                  }
+                  placeholder="Why this answer is correct..."
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setQuizModal(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn-royal px-5 py-2 text-xs font-extrabold uppercase">
+                  Save Question
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: CREATE / EDIT USER                                             */}
+      {/* ===================================================================== */}
+      {userModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F51]/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0033CC] px-6 py-4 text-white">
+              <h3 className="font-display text-base font-extrabold uppercase">
+                {userModal.mode === 'create' ? 'Create User Account' : 'Edit User Account'}
+              </h3>
+              <button type="button" onClick={() => setUserModal(null)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveUser} className="space-y-4 p-6">
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#0B1F51]">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={userModal.data.full_name}
+                  onChange={(e) =>
+                    setUserModal({ ...userModal, data: { ...userModal.data, full_name: e.target.value } })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-[#0B1F51]">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={userModal.data.email}
+                    onChange={(e) =>
+                      setUserModal({ ...userModal, data: { ...userModal.data, email: e.target.value } })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-[#0B1F51]">Phone</label>
+                  <input
+                    type="text"
+                    value={userModal.data.phone}
+                    onChange={(e) =>
+                      setUserModal({ ...userModal, data: { ...userModal.data, phone: e.target.value } })
+                    }
+                    placeholder="2547XXXXXXXX"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-[#0B1F51]">Role</label>
+                  <select
+                    value={userModal.data.role}
+                    onChange={(e) =>
+                      setUserModal({ ...userModal, data: { ...userModal.data, role: e.target.value } })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
+                  >
+                    <option value="student">Student</option>
+                    <option value="instructor">Instructor</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-[#0B1F51]">
+                    {userModal.mode === 'create' ? 'Initial Password' : 'Reset Password (Optional)'}
+                  </label>
+                  <input
+                    type="password"
+                    required={userModal.mode === 'create'}
+                    minLength={userModal.mode === 'create' ? 8 : undefined}
+                    value={userModal.data.password}
+                    onChange={(e) =>
+                      setUserModal({ ...userModal, data: { ...userModal.data, password: e.target.value } })
+                    }
+                    placeholder={userModal.mode === 'create' ? 'Min 8 chars' : 'Leave blank to keep'}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              {userModal.mode === 'edit' && (
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0B1F51]">
+                  <input
+                    type="checkbox"
+                    checked={userModal.data.is_active}
+                    onChange={(e) =>
+                      setUserModal({
+                        ...userModal,
+                        data: { ...userModal.data, is_active: e.target.checked },
+                      })
+                    }
+                    className="h-4 w-4 accent-[#0033CC]"
+                  />
+                  Account Active (uncheck to suspend login)
+                </label>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setUserModal(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn-crimson px-5 py-2 text-xs font-extrabold uppercase">
+                  {userModal.mode === 'create' ? 'Create User' : 'Save User'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* REUSABLE CONFIRMATION DIALOG FOR DESTRUCTIVE ACTIONS                  */}
+      {/* ===================================================================== */}
+      {confirmDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F51]/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="bg-[#D32F2F] px-6 py-4 text-white">
+              <h3 className="font-display text-base font-extrabold uppercase">{confirmDialog.title}</h3>
+            </div>
+            <div className="p-6">
+              <p className="text-sm leading-relaxed text-slate-700">{confirmDialog.message}</p>
+              <div className="mt-6 flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDialog(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const fn = confirmDialog.onConfirm;
+                    setConfirmDialog(null);
+                    await fn();
+                  }}
+                  className="btn-crimson px-5 py-2 text-xs font-extrabold uppercase"
+                >
+                  Confirm Delete
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

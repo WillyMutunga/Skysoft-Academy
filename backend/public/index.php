@@ -117,17 +117,38 @@ $router->get('/api/admin/overview', [$admin, 'overview'], ['admin', 'instructor'
 $router->get('/api/admin/courses', [$admin, 'listCourses'], ['admin', 'instructor']);
 $router->post('/api/admin/courses', [$admin, 'createCourse'], ['admin', 'instructor']);
 $router->put('/api/admin/courses/{id}', [$admin, 'updateCourse'], ['admin', 'instructor']);
+$router->delete('/api/admin/courses/{id}', [$admin, 'deleteCourse'], ['admin']);
 $router->patch('/api/admin/courses/{id}/publish', [$admin, 'togglePublish'], ['admin', 'instructor']);
-$router->post('/api/admin/courses/{courseId}/modules', [$admin, 'createModule'], ['admin', 'instructor']);
-$router->post('/api/admin/modules/{moduleId}/lessons', [$admin, 'createLesson'], ['admin', 'instructor']);
-$router->post('/api/admin/lessons/{lessonId}/resources', [$admin, 'createResource'], ['admin', 'instructor']);
-$router->post('/api/admin/modules/{moduleId}/questions', [$admin, 'createQuestion'], ['admin', 'instructor']);
 
-// Finance & Access Control (Admin only)
+$router->post('/api/admin/courses/{courseId}/modules', [$admin, 'createModule'], ['admin', 'instructor']);
+$router->put('/api/admin/modules/{id}', [$admin, 'updateModule'], ['admin', 'instructor']);
+$router->delete('/api/admin/modules/{id}', [$admin, 'deleteModule'], ['admin', 'instructor']);
+
+$router->post('/api/admin/modules/{moduleId}/lessons', [$admin, 'createLesson'], ['admin', 'instructor']);
+$router->put('/api/admin/lessons/{id}', [$admin, 'updateLesson'], ['admin', 'instructor']);
+$router->delete('/api/admin/lessons/{id}', [$admin, 'deleteLesson'], ['admin', 'instructor']);
+
+$router->post('/api/admin/lessons/{lessonId}/resources', [$admin, 'createResource'], ['admin', 'instructor']);
+$router->delete('/api/admin/resources/{id}', [$admin, 'deleteResource'], ['admin', 'instructor']);
+
+$router->post('/api/admin/modules/{moduleId}/questions', [$admin, 'createQuestion'], ['admin', 'instructor']);
+$router->put('/api/admin/questions/{id}', [$admin, 'updateQuestion'], ['admin', 'instructor']);
+$router->delete('/api/admin/questions/{id}', [$admin, 'deleteQuestion'], ['admin', 'instructor']);
+
+// Finance, Enrollments & User Management (Admin)
 $router->get('/api/admin/payments', [$admin, 'paymentLedger'], ['admin']);
 $router->post('/api/admin/payments/{id}/confirm', [$admin, 'confirmPayment'], ['admin']);
+$router->post('/api/admin/payments/{id}/reject', [$admin, 'rejectPayment'], ['admin']);
+$router->delete('/api/admin/payments/{id}', [$admin, 'deletePayment'], ['admin']);
+
 $router->get('/api/admin/enrollments', [$admin, 'listEnrollments'], ['admin', 'instructor']);
 $router->post('/api/admin/enrollments/grant', [$admin, 'grantEnrollment'], ['admin']);
 $router->patch('/api/admin/enrollments/{id}/status', [$admin, 'updateEnrollmentStatus'], ['admin']);
+$router->delete('/api/admin/enrollments/{id}', [$admin, 'deleteEnrollment'], ['admin']);
+
+$router->get('/api/admin/users', [$admin, 'listUsers'], ['admin']);
+$router->post('/api/admin/users', [$admin, 'createUser'], ['admin']);
+$router->put('/api/admin/users/{id}', [$admin, 'updateUser'], ['admin']);
+$router->delete('/api/admin/users/{id}', [$admin, 'deleteUser'], ['admin']);
 
 $router->dispatch(new Request());

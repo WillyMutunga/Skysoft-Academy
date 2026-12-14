@@ -184,13 +184,14 @@ final class AdminController
 
         $stmt = $pdo->prepare(
             'UPDATE courses
-             SET title = :title, track = :track, short_description = :sdesc, description = :desc,
+             SET code = :code, title = :title, track = :track, short_description = :sdesc, description = :desc,
                  duration_weeks = :weeks, duration_label = :dlabel, fee_kes = :fee,
                  level = :level, is_published = :pub, outcomes = :outcomes, study_modes = :modes
              WHERE id = :id
              RETURNING *'
         );
         $stmt->execute([
+            ':code' => strtoupper(trim((string) $request->input('code', $course['code']))),
             ':title' => $title,
             ':track' => $track,
             ':sdesc' => $shortDesc,
@@ -209,6 +210,32 @@ final class AdminController
             'success' => true,
             'course' => $stmt->fetch(PDO::FETCH_ASSOC),
         ]);
+    }
+
+    public function deleteCourse(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+
+        $txCheck = $pdo->prepare('SELECT COUNT(*) FROM mpesa_transactions WHERE course_id = :id');
+        $txCheck->execute([':id' => $id]);
+        if ((int) $txCheck->fetchColumn() > 0) {
+            Response::error('Cannot delete a course that has M-Pesa payment records. Unpublish it instead to archive.', 409);
+        }
+
+        $certCheck = $pdo->prepare('SELECT COUNT(*) FROM certificates WHERE course_id = :id');
+        $certCheck->execute([':id' => $id]);
+        if ((int) $certCheck->fetchColumn() > 0) {
+            Response::error('Cannot delete a course with issued certificates. Unpublish it instead.', 409);
+        }
+
+        $stmt = $pdo->prepare('DELETE FROM courses WHERE id = :id RETURNING id');
+        $stmt->execute([':id' => $id]);
+        if (!$stmt->fetchColumn()) {
+            Response::error('Course not found.', 404);
+        }
+
+        Response::json(['success' => true, 'deleted_id' => $id]);
     }
 
     public function togglePublish(Request $request): void
@@ -264,6 +291,41 @@ final class AdminController
         ], 201);
     }
 
+    public function updateModule(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $cur = $pdo->prepare('SELECT * FROM modules WHERE id = :id LIMIT 1');
+        $cur->execute([':id' => $id]);
+        $mod = $cur->fetch(PDO::FETCH_ASSOC);
+        if (!$mod) {
+            Response::error('Module not found.', 404);
+        }
+
+        $title = trim((string) $request->input('title', $mod['title']));
+        $description = trim((string) $request->input('description', (string) $mod['description']));
+        $passScore = max(50, min(100, (int) $request->input('pass_score_percent', $mod['pass_score_percent'])));
+
+        $stmt = $pdo->prepare(
+            'UPDATE modules SET title = :title, description = :desc, pass_score_percent = :pass WHERE id = :id RETURNING *'
+        );
+        $stmt->execute([':title' => $title, ':desc' => $description, ':pass' => $passScore, ':id' => $id]);
+
+        Response::json(['success' => true, 'module' => $stmt->fetch(PDO::FETCH_ASSOC)]);
+    }
+
+    public function deleteModule(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('DELETE FROM modules WHERE id = :id RETURNING id');
+        $stmt->execute([':id' => $id]);
+        if (!$stmt->fetchColumn()) {
+            Response::error('Module not found.', 404);
+        }
+        Response::json(['success' => true, 'deleted_id' => $id]);
+    }
+
     public function createLesson(Request $request): void
     {
         $moduleId = (int) ($request->params['moduleId'] ?? 0);
@@ -305,6 +367,53 @@ final class AdminController
         ], 201);
     }
 
+    public function updateLesson(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $cur = $pdo->prepare('SELECT * FROM lessons WHERE id = :id LIMIT 1');
+        $cur->execute([':id' => $id]);
+        $les = $cur->fetch(PDO::FETCH_ASSOC);
+        if (!$les) {
+            Response::error('Lesson not found.', 404);
+        }
+
+        $title = trim((string) $request->input('title', $les['title']));
+        $contentType = (string) $request->input('content_type', $les['content_type']);
+        if (!in_array($contentType, ['video', 'reading', 'project'], true)) {
+            $contentType = $les['content_type'];
+        }
+        $videoUrl = trim((string) $request->input('video_url', (string) ($les['video_url'] ?? ''))) ?: null;
+        $reading = trim((string) $request->input('reading_markdown', (string) $les['reading_markdown']));
+        $duration = max(5, (int) $request->input('duration_minutes', $les['duration_minutes']));
+
+        $stmt = $pdo->prepare(
+            'UPDATE lessons SET title = :title, content_type = :ctype, video_url = :vurl, reading_markdown = :notes, duration_minutes = :dur WHERE id = :id RETURNING *'
+        );
+        $stmt->execute([
+            ':title' => $title,
+            ':ctype' => $contentType,
+            ':vurl' => $videoUrl,
+            ':notes' => $reading,
+            ':dur' => $duration,
+            ':id' => $id,
+        ]);
+
+        Response::json(['success' => true, 'lesson' => $stmt->fetch(PDO::FETCH_ASSOC)]);
+    }
+
+    public function deleteLesson(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('DELETE FROM lessons WHERE id = :id RETURNING id');
+        $stmt->execute([':id' => $id]);
+        if (!$stmt->fetchColumn()) {
+            Response::error('Lesson not found.', 404);
+        }
+        Response::json(['success' => true, 'deleted_id' => $id]);
+    }
+
     public function createResource(Request $request): void
     {
         $lessonId = (int) ($request->params['lessonId'] ?? 0);
@@ -336,6 +445,18 @@ final class AdminController
         ], 201);
     }
 
+    public function deleteResource(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('DELETE FROM lesson_resources WHERE id = :id RETURNING id');
+        $stmt->execute([':id' => $id]);
+        if (!$stmt->fetchColumn()) {
+            Response::error('Resource not found.', 404);
+        }
+        Response::json(['success' => true, 'deleted_id' => $id]);
+    }
+
     public function createQuestion(Request $request): void
     {
         $moduleId = (int) ($request->params['moduleId'] ?? 0);
@@ -365,6 +486,48 @@ final class AdminController
             'success' => true,
             'question' => $stmt->fetch(PDO::FETCH_ASSOC),
         ], 201);
+    }
+
+    public function updateQuestion(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $cur = $pdo->prepare('SELECT * FROM quiz_questions WHERE id = :id LIMIT 1');
+        $cur->execute([':id' => $id]);
+        $q = $cur->fetch(PDO::FETCH_ASSOC);
+        if (!$q) {
+            Response::error('Quiz question not found.', 404);
+        }
+
+        $questionText = trim((string) $request->input('question_text', $q['question_text']));
+        $options = $request->input('options', json_decode((string) $q['options'], true));
+        $correctIdx = (int) $request->input('correct_option_index', $q['correct_option_index']);
+        $explanation = trim((string) $request->input('explanation', (string) ($q['explanation'] ?? '')));
+
+        $stmt = $pdo->prepare(
+            'UPDATE quiz_questions SET question_text = :q, options = :opts, correct_option_index = :idx, explanation = :exp WHERE id = :id RETURNING *'
+        );
+        $stmt->execute([
+            ':q' => $questionText,
+            ':opts' => json_encode(array_values(is_array($options) ? $options : [])),
+            ':idx' => $correctIdx,
+            ':exp' => $explanation,
+            ':id' => $id,
+        ]);
+
+        Response::json(['success' => true, 'question' => $stmt->fetch(PDO::FETCH_ASSOC)]);
+    }
+
+    public function deleteQuestion(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('DELETE FROM quiz_questions WHERE id = :id RETURNING id');
+        $stmt->execute([':id' => $id]);
+        if (!$stmt->fetchColumn()) {
+            Response::error('Quiz question not found.', 404);
+        }
+        Response::json(['success' => true, 'deleted_id' => $id]);
     }
 
     public function paymentLedger(Request $request): void
@@ -425,6 +588,44 @@ final class AdminController
         } catch (RuntimeException $e) {
             Response::error($e->getMessage(), $e->getCode() ?: 400);
         }
+    }
+
+    public function rejectPayment(Request $request): void
+    {
+        $txId = (int) ($request->params['id'] ?? 0);
+        $reason = trim((string) $request->input('reason', 'Payment rejected by SkySoft Academy Finance.'));
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare(
+            "UPDATE mpesa_transactions
+             SET status = 'failed', result_desc = :reason, updated_at = NOW()
+             WHERE id = :id AND status <> 'completed'
+             RETURNING *"
+        );
+        $stmt->execute([':reason' => $reason, ':id' => $txId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            Response::error('Transaction not found or already completed.', 404);
+        }
+        Response::json(['success' => true, 'transaction' => $row]);
+    }
+
+    public function deletePayment(Request $request): void
+    {
+        $txId = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $check = $pdo->prepare('SELECT status FROM mpesa_transactions WHERE id = :id LIMIT 1');
+        $check->execute([':id' => $txId]);
+        $status = $check->fetchColumn();
+        if ($status === false) {
+            Response::error('Transaction not found.', 404);
+        }
+        if ($status === 'completed') {
+            Response::error('Completed financial receipts cannot be deleted for audit compliance.', 409);
+        }
+
+        $del = $pdo->prepare('DELETE FROM mpesa_transactions WHERE id = :id');
+        $del->execute([':id' => $txId]);
+        Response::json(['success' => true, 'deleted_id' => $txId]);
     }
 
     public function listEnrollments(Request $request): void
@@ -519,5 +720,159 @@ final class AdminController
             'success' => true,
             'enrollment' => $row,
         ]);
+    }
+
+    public function deleteEnrollment(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('DELETE FROM enrollments WHERE id = :id RETURNING id');
+        $stmt->execute([':id' => $id]);
+        if (!$stmt->fetchColumn()) {
+            Response::error('Enrollment not found.', 404);
+        }
+        Response::json(['success' => true, 'deleted_id' => $id]);
+    }
+
+    public function listUsers(Request $request): void
+    {
+        $pdo = Database::connection();
+        $stmt = $pdo->query(
+            "SELECT u.id, u.full_name, u.email, u.phone, u.role, u.is_active, u.created_at,
+                    (SELECT COUNT(*) FROM enrollments e WHERE e.user_id = u.id) AS enrollment_count,
+                    (SELECT COUNT(*) FROM certificates c WHERE c.user_id = u.id) AS certificate_count
+             FROM users u
+             ORDER BY u.id DESC"
+        );
+        Response::json(['success' => true, 'users' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+    }
+
+    public function createUser(Request $request): void
+    {
+        $fullName = trim((string) $request->input('full_name', ''));
+        $email = strtolower(trim((string) $request->input('email', '')));
+        $phone = trim((string) $request->input('phone', '')) ?: null;
+        $role = (string) $request->input('role', 'student');
+        $password = (string) $request->input('password', 'Password123!');
+
+        if (strlen($fullName) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Valid full name and email are required.', 422);
+        }
+        if (!in_array($role, ['student', 'instructor', 'admin'], true)) {
+            Response::error('Invalid role.', 422);
+        }
+        if (strlen($password) < 8) {
+            Response::error('Password must be at least 8 characters.', 422);
+        }
+
+        $pdo = Database::connection();
+        $dup = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(:email) LIMIT 1');
+        $dup->execute([':email' => $email]);
+        if ($dup->fetchColumn() !== false) {
+            Response::error('A user with this email already exists.', 409);
+        }
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO users (full_name, email, phone, password_hash, role, is_active)
+             VALUES (:name, :email, :phone, :hash, :role, TRUE)
+             RETURNING id, full_name, email, phone, role, is_active, created_at'
+        );
+        $stmt->execute([
+            ':name' => $fullName,
+            ':email' => $email,
+            ':phone' => $phone,
+            ':hash' => password_hash($password, PASSWORD_BCRYPT),
+            ':role' => $role,
+        ]);
+
+        Response::json(['success' => true, 'user' => $stmt->fetch(PDO::FETCH_ASSOC)], 201);
+    }
+
+    public function updateUser(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        $pdo = Database::connection();
+        $cur = $pdo->prepare('SELECT * FROM users WHERE id = :id LIMIT 1');
+        $cur->execute([':id' => $id]);
+        $u = $cur->fetch(PDO::FETCH_ASSOC);
+        if (!$u) {
+            Response::error('User not found.', 404);
+        }
+
+        $fullName = trim((string) $request->input('full_name', $u['full_name']));
+        $email = strtolower(trim((string) $request->input('email', $u['email'])));
+        $phone = trim((string) $request->input('phone', (string) ($u['phone'] ?? ''))) ?: null;
+        $role = (string) $request->input('role', $u['role']);
+        $isActive = $request->input('is_active', $u['is_active']);
+        $newPassword = (string) $request->input('password', '');
+
+        if (!in_array($role, ['student', 'instructor', 'admin'], true)) {
+            Response::error('Invalid role.', 422);
+        }
+        if ($id === (int) $request->user['id'] && !$isActive) {
+            Response::error('You cannot deactivate your own active admin account.', 422);
+        }
+
+        if ($newPassword !== '') {
+            if (strlen($newPassword) < 8) {
+                Response::error('New password must be at least 8 characters.', 422);
+            }
+            $stmt = $pdo->prepare(
+                'UPDATE users SET full_name = :name, email = :email, phone = :phone, role = :role, is_active = :active, password_hash = :hash
+                 WHERE id = :id RETURNING id, full_name, email, phone, role, is_active, created_at'
+            );
+            $stmt->execute([
+                ':name' => $fullName,
+                ':email' => $email,
+                ':phone' => $phone,
+                ':role' => $role,
+                ':active' => $isActive ? 'true' : 'false',
+                ':hash' => password_hash($newPassword, PASSWORD_BCRYPT),
+                ':id' => $id,
+            ]);
+        } else {
+            $stmt = $pdo->prepare(
+                'UPDATE users SET full_name = :name, email = :email, phone = :phone, role = :role, is_active = :active
+                 WHERE id = :id RETURNING id, full_name, email, phone, role, is_active, created_at'
+            );
+            $stmt->execute([
+                ':name' => $fullName,
+                ':email' => $email,
+                ':phone' => $phone,
+                ':role' => $role,
+                ':active' => $isActive ? 'true' : 'false',
+                ':id' => $id,
+            ]);
+        }
+
+        Response::json(['success' => true, 'user' => $stmt->fetch(PDO::FETCH_ASSOC)]);
+    }
+
+    public function deleteUser(Request $request): void
+    {
+        $id = (int) ($request->params['id'] ?? 0);
+        if ($id === (int) $request->user['id']) {
+            Response::error('You cannot delete your own active account.', 422);
+        }
+
+        $pdo = Database::connection();
+        $txCheck = $pdo->prepare('SELECT COUNT(*) FROM mpesa_transactions WHERE user_id = :id');
+        $txCheck->execute([':id' => $id]);
+        if ((int) $txCheck->fetchColumn() > 0) {
+            Response::error('Cannot delete a user with M-Pesa payment records. Deactivate their account instead.', 409);
+        }
+
+        $certCheck = $pdo->prepare('SELECT COUNT(*) FROM certificates WHERE user_id = :id');
+        $certCheck->execute([':id' => $id]);
+        if ((int) $certCheck->fetchColumn() > 0) {
+            Response::error('Cannot delete a user who holds issued certificates. Deactivate their account instead.', 409);
+        }
+
+        $stmt = $pdo->prepare('DELETE FROM users WHERE id = :id RETURNING id');
+        $stmt->execute([':id' => $id]);
+        if (!$stmt->fetchColumn()) {
+            Response::error('User not found.', 404);
+        }
+        Response::json(['success' => true, 'deleted_id' => $id]);
     }
 }
